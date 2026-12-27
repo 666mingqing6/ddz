@@ -13,7 +13,8 @@
     "dev:worker": "wrangler dev",
     "deploy": "wrangler deploy",
     "deploy:dry": "wrangler deploy --dry-run --outdir .dryrun",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "db:local:init": "wrangler d1 execute ddz-db --local --file=migrations/0001_init.sql"
   },
   "dependencies": {
     "react": "^18.3.1",
