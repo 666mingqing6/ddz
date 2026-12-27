@@ -102,7 +102,7 @@ export function GameScreen({ session, user, onLeave }: GameScreenProps) {
   const visiblePlayers = state.players.filter((player) => player.seat !== session.seat);
   const seatPosition = (index: number) => isSpectator ? positions[index % positions.length] : state.players.length === 2 ? "top" : positions[index % positions.length];
 
-  return <main className={`table-screen ${shake ? "is-shaking" : ""}`}>
+  return <main className={`table-screen ${shake ? "is-shaking" : ""} ${state.phase === "settled" ? "is-settled" : ""}`}>
     <Hud roomCode={state.roomCode} baseScore={state.settings.baseScore} multiplier={state.multiplier} round={state.round} connected={session.connected} bgmOn={bgmOn} counterOpen={counterOpen} onBack={onLeave} onToggleBgm={() => setBgmOn((on) => !on)} onToggleCounter={() => setCounterOpen((open) => !open)} onCopyRoom={copyRoom} />
     <section className="table-main" aria-label="牌桌">
       <div className="table-main__mark" aria-hidden="true">斗</div>

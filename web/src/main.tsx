@@ -7,6 +7,8 @@ import "./styles/cards.css";
 import "./styles/table.css";
 import "./styles/components.css";
 import "./styles/animations.css";
+import "./styles/auth.css";
+import "./styles/lobby.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
