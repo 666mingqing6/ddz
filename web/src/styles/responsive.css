@@ -1,0 +1,8 @@
+/* Keep each card's raised corner and suit in its own stacking context.
+   Otherwise a preceding card's ink can intercept taps on its neighbour. */
+.hand__row .playing-card { isolation: isolate; }
+
+@media (max-width: 560px) {
+  /* Leave room for two-digit ranks in the narrowest 37-card hand. */
+  .hand__row .playing-card__corner:not(.playing-card__corner--bottom) { left: 2px; }
+}

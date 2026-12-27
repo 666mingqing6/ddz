@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { ClientMessage, GameSession, UserProfile } from "@shared/types";
-import { ActionBar } from "../components/ActionBar";
+import type { GameSession, GameView, ServerEvent, UserProfile } from "@shared/types";
+import { ActionBar, usePlayControls } from "../components/ActionBar";
 import { Avatar } from "../components/Avatar";
 import { BottomCards } from "../components/BottomCards";
 import { Chat } from "../components/Chat";
@@ -10,117 +10,241 @@ import { Hud } from "../components/Hud";
 import { Icon } from "../components/Icon";
 import { LoadingScreen } from "../components/LoadingScreen";
 import { PlayArea } from "../components/PlayArea";
-import { ResultModal } from "../components/ResultModal";
+import { ResultModal, resultTone } from "../components/ResultModal";
 import { Seat } from "../components/Seat";
 import { SpectatorBar } from "../components/SpectatorBar";
 import { Toast } from "../components/Toast";
-import { calculateRemaining } from "../lib/counter";
-import { comboLabel, formatScore } from "../lib/format";
+import { BombFlash, Confetti, type BombFlashProps } from "../components/effects";
+import { bindVisibility, getAudioSettings, playSfx, setAudioSettings, setBgmMode, stopAll, unlockAudio } from "../lib/audio";
+import { comboLabel } from "../lib/format";
+import { announceBid, announceChat, announceCombo, announceLandlord, announcePass, announceResult, cancelSpeech, speak } from "../lib/speech";
+import { setAudioPrefs, type AudioPrefs } from "../lib/storage";
+import "../styles/effects.css";
 
 export interface GameScreenProps { session: GameSession; user: UserProfile; onLeave: () => void; }
 
-export function GameScreen({ session, user, onLeave }: GameScreenProps) {
-  const state = session.state;
-  const isSpectator = session.seat < 0;
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [counterOpen, setCounterOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [bgmOn, setBgmOn] = useState(false);
-  const [voiceOn, setVoiceOn] = useState(true);
-  const [localToast, setLocalToast] = useState<string | null>(null);
-  const [flashText, setFlashText] = useState<string | null>(null);
-  const [shake, setShake] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  const eventSeqRef = useRef(-1);
+function flashKind(event: ServerEvent) {
+  if (event.t !== "play") return null;
+  const kind = event.combo.type;
+  return kind === "bomb" || kind === "rocket" || kind === "kingbomb" ? kind : null;
+}
 
-  useEffect(() => {
-    setSelectedIds([]);
-  }, [state?.round, state?.turn, state?.phase]);
-
-  useEffect(() => {
-    if (!session.hintCards || state?.phase !== "playing") return;
-    setSelectedIds(session.hintCards.filter((id) => session.hand.some((card) => card.id === id)));
-  }, [session.hintCards, session.hand, state?.phase]);
-
-  useEffect(() => {
-    if (!state?.deadline) return undefined;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 200);
-    return () => window.clearInterval(timer);
-  }, [state?.deadline]);
-
-  useEffect(() => {
-    if (session.eventSeq <= eventSeqRef.current) return;
-    eventSeqRef.current = session.eventSeq;
-    const latest = session.events[session.events.length - 1];
-    if (latest?.t !== "play") return;
-    if (latest.combo.type !== "bomb" && latest.combo.type !== "rocket" && latest.combo.type !== "kingbomb") return;
-    const label = latest.combo.type === "bomb" ? "炸弹" : latest.combo.type === "rocket" ? "王炸" : "天王炸";
-    setFlashText(label);
-    setShake(true);
-    const flashTimer = window.setTimeout(() => setFlashText(null), 1200);
-    const shakeTimer = window.setTimeout(() => setShake(false), 600);
-    return () => { window.clearTimeout(flashTimer); window.clearTimeout(shakeTimer); };
-  }, [session.eventSeq, session.events]);
-
-  useEffect(() => {
-    if (!session.error) return undefined;
-    setLocalToast(session.error);
-    return undefined;
-  }, [session.error]);
-
-  const showToast = (message: string) => {
-    setLocalToast(message);
-    window.setTimeout(() => setLocalToast((current) => current === message ? null : current), 2200);
-  };
-
-  if (!state || (!isSpectator && !state.players[session.seat])) return <LoadingScreen />;
-
-  const myPlayer = isSpectator ? null : state.players[session.seat];
-  const isMyTurn = !isSpectator && (state.phase === "playing" || state.phase === "bidding") && state.turn === session.seat;
-  const secondsLeft = state.deadline ? Math.max(0, Math.ceil((state.deadline - (now + session.clockOffset)) / 1000)) : 0;
-  const countdownPct = state.deadline && state.turnSeconds ? Math.max(0, Math.min(100, secondsLeft / state.turnSeconds * 100)) : 0;
-  const maxBid = state.players.reduce((max, player) => Math.max(max, player.bid ?? 0), 0);
-  const remaining = calculateRemaining(state.history, session.hand, state.bottomRevealed ? state.bottom : [], state.variant.decks);
-  const bubbles = session.events.flatMap((event, id) => event.t === "chat" ? [{ id, seat: event.seat, text: event.text }] : []);
-  const lastEventText = (seat: number) => {
-    for (let index = session.events.length - 1; index >= 0; index -= 1) {
-      const event = session.events[index];
-      if (event.t === "pass" && event.seat === seat) return "不出";
-      if (event.t === "bid" && event.seat === seat) return event.score ? `${event.score} 分` : "不叫";
-      if (event.t === "auto" && event.seat === seat && event.on) return "托管中";
+export function playEventAudio(event: ServerEvent, seat: number, phase: GameView["phase"]) {
+  switch (event.t) {
+    case "deal":
+      playSfx("deal");
+      speak("发牌");
+      break;
+    case "bid":
+      playSfx("bid", { score: event.score });
+      announceBid(event.score);
+      if (phase === "playing") announceLandlord();
+      break;
+    case "turn":
+      if (event.seat === seat) playSfx("turn");
+      break;
+    case "play":
+      playSfx(flashKind(event) ?? "play");
+      announceCombo(event.combo);
+      break;
+    case "pass":
+      playSfx("pass");
+      announcePass();
+      break;
+    case "chat":
+      announceChat(event.text);
+      break;
+    case "settle": {
+      const tone = resultTone(event.result, seat);
+      if (tone) {
+        setBgmMode(tone);
+        playSfx(tone);
+        announceResult(tone === "win", event.result.spring);
+      }
+      break;
     }
-    return undefined;
-  };
-  const send = (message: ClientMessage) => session.send(message);
-  const toggleCard = (id: string) => setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  const copyRoom = () => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(state.roomCode).catch(() => undefined);
-    showToast(`房间号 ${state.roomCode} 已复制`);
-  };
-  const positions = ["top", "left", "right"] as const;
-  const visiblePlayers = state.players.filter((player) => player.seat !== session.seat);
-  const seatPosition = (index: number) => isSpectator ? positions[index % positions.length] : state.players.length === 2 ? "top" : positions[index % positions.length];
+  }
+}
 
-  return <main className={`table-screen ${shake ? "is-shaking" : ""} ${state.phase === "settled" ? "is-settled" : ""}`}>
-    <Hud roomCode={state.roomCode} baseScore={state.settings.baseScore} multiplier={state.multiplier} round={state.round} connected={session.connected} bgmOn={bgmOn} counterOpen={counterOpen} onBack={onLeave} onToggleBgm={() => setBgmOn((on) => !on)} onToggleCounter={() => setCounterOpen((open) => !open)} onCopyRoom={copyRoom} />
+function useTableMedia({ eventSeq, events, seat }: GameSession, state: GameView) {
+  const [preview] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "1");
+  const [prefs, setPrefs] = useState(getAudioSettings);
+  const [flash, setFlash] = useState<BombFlashProps | null>(null);
+  const lastBatch = useRef(-1);
+  const tense = state.phase === "playing" && state.players.some(player => player.handCount > 0 && player.handCount <= 2);
+  const mode = state.phase === "waiting" ? "lobby" : state.phase === "settled" ? "off" : tense ? "tense" : "game";
+
+  useEffect(() => {
+    if (preview) return;
+    const unbind = bindVisibility();
+    const onVisibility = () => { if (document.hidden) cancelSpeech(); };
+    // Retry on later gestures if the browser blocked an earlier resume.
+    window.addEventListener("pointerdown", unlockAudio, true);
+    window.addEventListener("keydown", unlockAudio, true);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pointerdown", unlockAudio, true);
+      window.removeEventListener("keydown", unlockAudio, true);
+      document.removeEventListener("visibilitychange", onVisibility);
+      unbind();
+      cancelSpeech();
+      stopAll();
+    };
+  }, [preview]);
+
+  useEffect(() => {
+    if (!preview) setBgmMode(mode);
+  }, [mode, preview]);
+
+  useEffect(() => {
+    // Empty state updates keep the last event batch. A play may share its batch
+    // with a turn or settlement, and a later chat must not cut a burst short.
+    if (lastBatch.current === eventSeq) return;
+    lastBatch.current = eventSeq;
+    for (const event of events) {
+      const kind = flashKind(event);
+      if (kind) setFlash({ kind, showKey: eventSeq });
+      if (event.t === "deal") setFlash(null);
+      if (!preview && !document.hidden) playEventAudio(event, seat, state.phase);
+    }
+  }, [eventSeq, events, seat, state.phase, preview]);
+
+  function toggle(key: keyof AudioPrefs) {
+    const patch = { ...prefs, [key]: !prefs[key] };
+    setPrefs(preview ? setAudioPrefs(patch) : setAudioSettings(patch));
+    if (!preview && key === "voice" && !patch.voice) cancelSpeech();
+  }
+
+  return { prefs, flash, toggle, preview };
+}
+
+function useSecondsLeft(deadline: number, offset: number) {
+  const seconds = () => Math.max(0, Math.ceil((deadline - Date.now() - offset) / 1000));
+  const [left, setLeft] = useState(seconds);
+  useEffect(() => {
+    setLeft(seconds());
+    if (!deadline) return;
+    const timer = window.setInterval(() => setLeft(seconds()), 200);
+    return () => window.clearInterval(timer);
+  }, [deadline, offset]);
+  return left;
+}
+
+export function GameScreen(props: GameScreenProps) {
+  const { state, seat } = props.session;
+  if (!state || (seat >= 0 && !state.players[seat])) return <LoadingScreen />;
+  return <Table key={`${state.roomCode}-${seat}`} {...props} state={state} />;
+}
+
+function Table({ state, session, user, onLeave }: GameScreenProps & { state: GameView }) {
+  const { seat, send, connected, events } = session;
+  const isSpectator = seat < 0;
+  const myPlayer = isSpectator ? null : state.players[seat];
+  const inRound = state.phase === "playing" || state.phase === "bidding";
+  const isMyTurn = !isSpectator && inRound && state.turn === seat;
+  const result = state.phase === "settled" ? state.result : null;
+  const [drawer, setDrawer] = useState<"counter" | "chat" | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const { prefs, flash, toggle, preview } = useTableMedia(session, state);
+  const controls = usePlayControls(session, state, setToast);
+  const secondsLeft = useSecondsLeft(state.deadline, session.clockOffset);
+  const countdownPct = state.turnSeconds ? Math.min(100, secondsLeft / state.turnSeconds * 100) : 0;
+  const maxBid = state.players.reduce((max, player) => Math.max(max, player.bid ?? 0), 0);
+  const bubbles = events.flatMap((event, id) => event.t === "chat" ? [{ id, seat: event.seat, text: event.text }] : []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => { if (result) setDrawer(null); }, [result]);
+
+  function lastEventText(index: number) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i];
+      if (event.t === "pass" && event.seat === index) return "不出";
+      if (event.t === "bid" && event.seat === index) return event.score ? `${event.score} 分` : "不叫";
+      if (event.t === "auto" && event.seat === index && event.on) return "托管中";
+    }
+  }
+
+  async function copyRoom() {
+    try {
+      await navigator.clipboard.writeText(state.roomCode);
+      setToast(`房间号 ${state.roomCode} 已复制`);
+    } catch {
+      setToast(`房间号 ${state.roomCode}`);
+    }
+  }
+
+  const visiblePlayers = state.players.filter(player => player.seat !== seat);
+  const positions = visiblePlayers.length === 2 ? ["left", "right"] as const : ["top", "left", "right", "bottom"] as const;
+  const turnName = state.players[state.turn]?.name ?? "牌友";
+  const status = state.phase === "waiting" ? "等待牌友准备" : state.phase === "settled" ? "本局已结束"
+    : state.phase === "bidding" ? `轮到 ${isMyTurn ? "你" : turnName} 叫分`
+    : isMyTurn ? "轮到你出牌" : `等待 ${turnName}`;
+
+  return <main className={`table-screen ${result ? "is-settled" : ""} ${isSpectator ? "is-spectator" : ""}`}
+    onClickCapture={event => {
+      // Pointer selection should leave Enter/Space available to play. Tab focus
+      // still uses the native keyboard behavior of each button and card.
+      if (event.detail > 0 && event.target instanceof Element) {
+        event.target.closest<HTMLElement>(".hand [role=button], .action-bar button")?.blur();
+      }
+    }}>
+    <Hud roomCode={state.roomCode} baseScore={state.settings.baseScore} multiplier={state.multiplier}
+      round={state.round} connected={connected} bgmOn={prefs.bgm} counterOpen={drawer === "counter"}
+      onBack={onLeave} onToggleBgm={() => toggle("bgm")} onCopyRoom={copyRoom}
+      onToggleCounter={() => setDrawer(drawer === "counter" ? null : "counter")} />
     <section className="table-main" aria-label="牌桌">
       <div className="table-main__mark" aria-hidden="true">斗</div>
-      {visiblePlayers.map((player, index) => <Seat key={player.seat} player={player} rel={index + 1} position={seatPosition(index)} isTurn={state.turn === player.seat} countdownPct={state.turn === player.seat ? countdownPct : 0} secondsLeft={state.turn === player.seat ? secondsLeft : 0} bubbleText={lastEventText(player.seat)} spectator={isSpectator} />)}
+      {visiblePlayers.map((player, index) => {
+        const isTurn = inRound && state.turn === player.seat;
+        return <Seat key={player.seat} player={player} rel={index + 1} position={positions[index]} isTurn={isTurn}
+          countdownPct={isTurn ? countdownPct : 0} secondsLeft={isTurn ? secondsLeft : 0}
+          bubbleText={lastEventText(player.seat)} spectator={isSpectator} />;
+      })}
       <BottomCards cards={state.bottom} total={state.bottom.length} revealed={state.bottomRevealed} />
-      <PlayArea lastPlay={state.lastPlay} mySeat={session.seat} seatCount={state.players.length} comboText={state.lastPlay ? comboLabel(state.lastPlay.combo) : ""} />
-      <div className="table-status">{state.phase === "waiting" ? "等待牌友准备" : state.phase === "bidding" ? `轮到 ${state.players[state.turn]?.name ?? "牌友"} 叫分` : state.phase === "settled" ? "本局已结束" : isMyTurn ? "轮到你出牌" : `等待 ${state.players[state.turn]?.name ?? "牌友"}`}</div>
-      {!isSpectator && <button className="btn btn--ghost btn--icon table-chat-toggle" aria-label={chatOpen ? "关闭聊天" : "打开聊天"} aria-pressed={chatOpen} onClick={() => setChatOpen((open) => !open)}><Icon name={chatOpen ? "chatOff" : "chat"} /></button>}
-      {flashText && <div className="flash-stamp" role="status">{flashText}</div>}
+      <PlayArea lastPlay={state.lastPlay} mySeat={seat} seatCount={state.players.length}
+        comboText={state.lastPlay ? comboLabel(state.lastPlay.combo) : ""} />
+      <div className="table-status">{status}</div>
+      {!drawer && <button className="btn btn--ghost btn--icon table-chat-toggle" aria-label="打开聊天"
+        onClick={() => setDrawer("chat")}><Icon name="chat" /></button>}
+      {!result && drawer === "counter" && <Counter state={state} hand={isSpectator ? [] : session.hand}
+        onClose={() => setDrawer(null)} />}
+      {!result && drawer === "chat" && <Chat quickPhrases={["打得漂亮", "稳住，我们能赢", "加油", "不好意思"]}
+        bubbles={bubbles} onSend={text => send({ t: "chat", text })} voiceOn={prefs.voice} sfxOn={prefs.sfx}
+        onToggleVoice={() => toggle("voice")} onToggleSfx={() => toggle("sfx")} onClose={() => setDrawer(null)} />}
     </section>
-    {counterOpen && <Counter remaining={remaining} onClose={() => setCounterOpen(false)} />}
-    {chatOpen && <Chat quickPhrases={["打得漂亮", "稳住，我们能赢", "加油", "不好意思"]} bubbles={bubbles} onSend={(text) => send({ t: "chat", text })} voiceOn={voiceOn} onToggleVoice={() => setVoiceOn((on) => !on)} />}
-    {isSpectator ? <div className="table-bottom table-bottom--spectator"><SpectatorBar roomCode={state.roomCode} onLeave={onLeave} /></div> : <section className="table-bottom">
-      <div className="me-panel"><Avatar id={user.avatar} size={54} ring={isMyTurn} /><div className="me-panel__details"><div className="me-panel__name truncate">{user.nickname}</div><div>{myPlayer?.role === "landlord" ? <span className="badge badge--landlord">地主</span> : <span className="badge badge--farmer">农民</span>}</div><span className="me-panel__coins"><Icon name="coin" size={15} />{user.coins.toLocaleString()}</span></div></div>
-      <div className="hand-zone"><Hand cards={session.hand} selectedIds={selectedIds} onToggle={toggleCard} interactive={isMyTurn && state.phase === "playing"} dealKey={`${state.round}-${session.eventSeq}`} disabled={!session.connected} /></div>
-      <ActionBar phase={state.phase} isMyTurn={isMyTurn} isHost={state.hostSeat === session.seat} myReady={myPlayer?.ready ?? false} myAuto={myPlayer?.auto ?? false} selectedCount={selectedIds.length} maxBid={maxBid} onBid={(score) => send({ t: "bid", score })} onPlay={() => { send({ t: "play", cards: selectedIds }); setSelectedIds([]); }} onPass={() => send({ t: "pass" })} onHint={() => send({ t: "hint" })} onToggleAuto={() => send({ t: "auto", on: !(myPlayer?.auto ?? false) })} onToggleReady={() => send({ t: "ready", ready: !(myPlayer?.ready ?? false) })} onStart={() => send({ t: "start" })} disabled={!session.connected} />
+    {isSpectator ? <div className="table-bottom table-bottom--spectator">
+      <SpectatorBar roomCode={state.roomCode} onLeave={onLeave} />
+    </div> : <section className="table-bottom">
+      <div className="me-panel">
+        <Avatar id={user.avatar} size={54} ring={isMyTurn} />
+        <div className="me-panel__details">
+          <div className="me-panel__name truncate">{user.nickname}</div>
+          {myPlayer?.role && <span className={`badge badge--${myPlayer.role}`}>{myPlayer.role === "landlord" ? "地主" : "农民"}</span>}
+          <span className="me-panel__coins"><Icon name="coin" size={15} />{user.coins.toLocaleString()}</span>
+        </div>
+      </div>
+      <div className="hand-zone">
+        <Hand cards={session.hand} selectedIds={controls.selectedIds} dealKey={state.round}
+          onToggle={id => { controls.toggleCard(id); if (!preview) playSfx("select"); }}
+          interactive={isMyTurn && state.phase === "playing"} disabled={!connected} />
+      </div>
+      <ActionBar phase={state.phase} isMyTurn={isMyTurn} isHost={state.hostSeat === seat} myReady={!!myPlayer?.ready}
+        myAuto={!!myPlayer?.auto} selectedCount={controls.selectedIds.length} comboLabel={controls.label}
+        canPlay={controls.canPlay} canPass={controls.canPass} maxBid={maxBid} disabled={!connected}
+        onBid={score => send({ t: "bid", score })} onPlay={controls.play} onPass={controls.pass} onHint={controls.hint}
+        onToggleAuto={() => send({ t: "auto", on: !myPlayer?.auto })}
+        onToggleReady={() => send({ t: "ready", ready: !myPlayer?.ready })} onStart={() => send({ t: "start" })} />
     </section>}
-    <Toast message={localToast} />
-    {state.phase === "settled" && state.result && <ResultModal result={state.result} players={state.players} mySeat={session.seat} onAgain={() => send({ t: "ready", ready: true })} onLeave={onLeave} />}
+    {flash && <BombFlash {...flash} />}
+    <Toast message={session.error ?? toast} />
+    {result && <>
+      <ResultModal result={result} players={state.players} mySeat={seat} connected={connected}
+        onAgain={() => send({ t: "ready", ready: true })} onLeave={onLeave} />
+      <Confetti active={resultTone(result, seat) === "win"} />
+    </>}
   </main>;
 }

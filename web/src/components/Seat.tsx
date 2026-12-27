@@ -4,7 +4,7 @@ import { Avatar } from "./Avatar";
 export interface SeatProps {
   player: PlayerView;
   rel: number;
-  position: "top" | "left" | "right";
+  position: "top" | "left" | "right" | "bottom";
   isTurn: boolean;
   countdownPct: number;
   secondsLeft: number;
