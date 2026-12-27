@@ -242,3 +242,23 @@ export interface AiContext {
   bottomCards?: Card[];
   variant?: Variant;
 }
+
+/**
+ * Client-side game session shape returned by useGameSession (T5) and consumed by GameScreen (T2/T7).
+ * The preview mock in web/src/dev/mockState.ts must implement the same shape.
+ */
+export interface GameSession {
+  state: GameView | null;
+  hand: Card[];
+  /** Seat index of this client; -1 means spectator. */
+  seat: number;
+  connected: boolean;
+  error: string | null;
+  events: ServerEvent[];
+  eventSeq: number;
+  /** serverTime - Date.now() in ms, used to display the turn countdown. */
+  clockOffset: number;
+  hintCards: string[] | null;
+  send: (msg: ClientMessage) => void;
+  clearError: () => void;
+}
