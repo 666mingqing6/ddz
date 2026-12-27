@@ -47,3 +47,53 @@
   .playing-card--selected { transform: translateY(-16px); }
   .hand { min-height: calc(var(--card-h) + 4px); }
 }
+
+/* T11 visual finish. Keep card geometry driven by the hand layout hook while
+   giving every face a paper edge, a quiet highlight, and a clearer state. */
+.playing-card {
+  border-color: color-mix(in srgb, var(--paper-edge) 86%, white);
+  border-radius: clamp(5px, calc(var(--card-w) * .12), 9px);
+  background:
+    radial-gradient(circle at 18% 12%, rgb(255 255 255 / .9), transparent 34%),
+    linear-gradient(145deg, var(--paper-1) 0%, #fcf8ed 48%, var(--paper-2) 100%);
+  box-shadow:
+    0 2px 4px rgb(0 0 0 / .22),
+    0 8px 16px rgb(0 0 0 / .18),
+    inset 0 1px 0 rgb(255 255 255 / .85),
+    inset 0 -1px 0 rgb(112 77 31 / .12);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+.playing-card::after {
+  inset: 3px;
+  border-color: rgb(255 255 255 / .78);
+  box-shadow: inset 0 0 0 1px rgb(116 80 35 / .08);
+}
+.playing-card--clickable:hover {
+  box-shadow: 0 5px 12px rgb(0 0 0 / .28), 0 0 0 1px rgb(242 198 109 / .35), inset 0 1px 0 rgb(255 255 255 / .88);
+}
+.playing-card--selected {
+  border-color: var(--gold-highlight);
+  box-shadow:
+    0 0 0 2px var(--gold-2),
+    0 0 0 5px rgb(242 198 109 / .16),
+    0 10px 24px rgb(242 198 109 / .35),
+    var(--shadow-card);
+  filter: saturate(1.08);
+}
+.playing-card--back {
+  border-color: var(--gold-3);
+  background:
+    radial-gradient(circle at 30% 20%, rgb(47 174 122 / .22), transparent 38%),
+    linear-gradient(135deg, #0f6948, #063321 54%, #0c5a3d);
+  box-shadow: 0 3px 8px rgb(0 0 0 / .3), inset 0 1px 0 rgb(255 233 168 / .28), inset 0 -1px 0 rgb(0 0 0 / .35);
+}
+.playing-card--back::before { inset: 5px; border-color: rgb(242 198 109 / .68); background: repeating-linear-gradient(45deg, transparent 0 4px, rgb(242 198 109 / .12) 4px 5px), repeating-linear-gradient(-45deg, transparent 0 4px, rgb(242 198 109 / .12) 4px 5px); }
+.playing-card__back-seal {
+  color: var(--gold-highlight);
+  background: linear-gradient(145deg, rgb(3 23 16 / .88), rgb(10 61 42 / .72));
+  box-shadow: 0 0 0 2px rgb(242 198 109 / .12), inset 0 0 10px rgb(242 198 109 / .12);
+  letter-spacing: .05em;
+}
+.playing-card__corner { text-shadow: 0 1px 0 rgb(255 255 255 / .72); }
+.playing-card--red .playing-card__corner, .playing-card--red .playing-card__center { text-shadow: 0 1px 0 rgb(255 255 255 / .8); }

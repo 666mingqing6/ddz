@@ -327,3 +327,17 @@ body:has(.history-dialog[open]) { overflow: hidden; }
   .room-creator .room-options + .room-options { grid-area: 3 / 1; }
   .room-toggles { grid-area: 3 / 2; gap: 10%; }
 }
+.lobby-header { border-bottom-color: rgb(242 198 109 / .28); background: linear-gradient(180deg, rgb(4 26 16 / .18), transparent); }
+.lobby-header h1 { color: rgb(235 250 240 / .78); }
+.lobby-audio button:hover, .lobby-logout:hover { border-color: var(--gold-2); color: var(--gold-highlight); background: rgb(242 198 109 / .1); }
+.lobby-panel, .history-dialog { border-color: var(--glass-border-strong); background: radial-gradient(ellipse at top left, rgb(47 174 122 / .12), transparent 52%), linear-gradient(145deg, rgb(15 72 50 / .96), rgb(4 35 25 / .99)); box-shadow: 0 16px 34px rgb(0 0 0 / .28), inset 0 1px rgb(255 255 255 / .09); backdrop-filter: blur(10px); }
+.lobby-profile { background: radial-gradient(ellipse at 12% 0%, rgb(66 177 113 / .38), transparent 70%), linear-gradient(145deg, rgb(15 72 50 / .96), rgb(4 35 25 / .99)); }
+.profile-name h2 { color: var(--gold-highlight); }
+.room-options button, .room-toggles button { border-color: rgb(242 198 109 / .22); background: linear-gradient(145deg, rgb(1 23 14 / .58), rgb(1 23 14 / .38)); }
+.room-options button:hover, .room-toggles button:hover { border-color: var(--gold-2); background: rgb(242 198 109 / .1); }
+.room-options button[aria-pressed="true"] { border-color: var(--gold-highlight); box-shadow: 0 5px 12px rgb(200 146 58 / .24), inset 0 1px rgb(255 255 255 / .66); }
+.room-create-button { min-height: 50px; }
+.room-item { border-color: rgb(242 198 109 / .2); background: linear-gradient(145deg, rgb(1 23 14 / .58), rgb(1 23 14 / .38)); box-shadow: inset 0 1px rgb(255 255 255 / .04); transition: transform 160ms var(--ease-out), border-color 160ms ease, background 160ms ease; }
+.room-item:hover { border-color: rgb(242 198 109 / .48); background: linear-gradient(145deg, rgb(47 174 122 / .16), rgb(1 23 14 / .46)); transform: translateY(-1px); }
+.room-summary strong { color: var(--gold-highlight); }
+.history-dialog { border-color: var(--glass-border-strong); }

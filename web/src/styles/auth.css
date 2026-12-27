@@ -221,3 +221,17 @@
 @media (prefers-reduced-motion: reduce) {
   .auth-decor__fan, .auth-submit:disabled svg, .lobby-screen button[aria-busy="true"] svg { animation: none; }
 }
+.auth-screen { background: radial-gradient(ellipse at 50% 24%, rgb(28 145 91 / .34), transparent 42%), radial-gradient(ellipse at 50% 38%, var(--felt-1), var(--felt-2) 42%, var(--felt-3) 78%, var(--felt-edge)); }
+.lobby-screen { background: radial-gradient(ellipse at 50% 24%, rgb(28 145 91 / .34), transparent 42%), radial-gradient(ellipse at 50% 38%, var(--felt-1), var(--felt-2) 42%, var(--felt-3) 78%, var(--felt-edge)); }
+.auth-screen::before, .lobby-screen::before { opacity: .045; }
+.auth-decor { border-color: rgb(242 198 109 / .4); box-shadow: inset 0 0 0 4px rgb(4 26 16 / .48), inset 0 0 0 5px rgb(255 241 193 / .12), 0 0 36px rgb(0 0 0 / .12); }
+.auth-panel { border-color: var(--gold-3); background: radial-gradient(ellipse at top, rgb(63 163 110 / .24), transparent 56%), linear-gradient(145deg, rgb(15 72 50 / .98), rgb(4 35 25 / .99)); box-shadow: 0 22px 56px rgb(0 0 0 / .52), inset 0 1px rgb(255 255 255 / .1); backdrop-filter: blur(10px); }
+.auth-brand .logo__copy strong { color: var(--gold-highlight); text-shadow: 0 2px 14px rgb(242 198 109 / .2); }
+.auth-tabs { border: 1px solid rgb(242 198 109 / .16); }
+.auth-tabs button:not([aria-selected="true"]):hover { color: var(--gold-highlight); background: rgb(242 198 109 / .08); }
+.auth-field input, .lobby-join input { border-color: rgb(242 198 109 / .2); background: linear-gradient(145deg, rgb(1 23 14 / .64), rgb(1 23 14 / .44)); box-shadow: inset 0 2px 5px rgb(0 0 0 / .18), 0 1px 0 rgb(255 255 255 / .04); transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease; }
+.auth-field input:hover, .lobby-join input:hover { border-color: rgb(242 198 109 / .38); }
+.auth-field input:focus, .lobby-join input:focus { border-color: var(--gold-2); background: rgb(1 23 14 / .72); box-shadow: 0 0 0 3px rgb(242 198 109 / .13), inset 0 2px 5px rgb(0 0 0 / .18); outline: none; }
+.auth-submit { min-height: 50px; }
+.auth-avatars label:hover .avatar { transform: translateY(-2px) scale(1.04); filter: saturate(1.08); }
+.auth-avatars .avatar { transition: transform 160ms var(--ease-out), filter 160ms ease, box-shadow 160ms ease; }
