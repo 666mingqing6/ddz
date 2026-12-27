@@ -1,7 +1,6 @@
 # Cloudflare Worker configuration for the ddz project.
-# NOTE: T1 switches `main` to "worker/index.ts" after the TS refactor is verified.
 name = "ddz"
-main = "legacy/worker.sanitized.js"
+main = "worker/index.ts"
 compatibility_date = "2024-11-01"
 compatibility_flags = []
 

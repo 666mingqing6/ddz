@@ -81,6 +81,7 @@ function isExactJokerSet(counts: Map<number, number>, size: number): boolean {
 export function detectCombo(cards: Card[]): Combo | null {
   const size = cards.length;
   if (size === 0) return null;
+  if (size === 1) return combo("single", cards[0].rank, 1, 1);
   const counts = countMap(cards);
   const ranks = [...counts.keys()].sort((a, b) => a - b);
   const distinct = ranks.length;
@@ -98,7 +99,6 @@ export function detectCombo(cards: Card[]): Combo | null {
   }
   if (ranks.some((rank) => rank >= RANK_SMALL_JOKER)) return null;
 
-  if (size === 1) return combo("single", ranks[0], 1, 1);
   if (distinct === 1) {
     const count = counts.get(ranks[0])!;
     if (count === 2) return combo("pair", ranks[0], 1, 2);

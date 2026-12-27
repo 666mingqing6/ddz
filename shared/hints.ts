@@ -1,5 +1,5 @@
 import type { Card, Combo } from "./types";
-import { sortCards } from "./cards";
+import { RANK_BIG_JOKER, RANK_SMALL_JOKER, sortCards } from "./cards";
 import { canBeat, detectCombo, isBomb } from "./rules";
 
 export interface CardGroup {
@@ -47,8 +47,12 @@ function addSubsets(result: Card[][], cards: Card[], min: number, max: number): 
   }
 }
 
-/** Enumerate legal plays from a hand. The final validation also deduplicates. */
-export function enumerateCombos(hand: Card[]): Card[][] {
+interface Candidate {
+  cards: Card[];
+  combo: Combo;
+}
+
+function enumerateCandidates(hand: Card[]): Candidate[] {
   const result: Card[][] = [];
   const groups = groupsOf(hand);
   const byRank = new Map(groups.map((group) => [group.rank, group.cards]));
@@ -56,6 +60,14 @@ export function enumerateCombos(hand: Card[]): Card[][] {
   // Singles, pairs, trios, and every available-size bomb. Taking combinations
   // instead of a fixed prefix preserves distinct two-deck joker/card choices.
   for (const group of groups) addSubsets(result, group.cards, 1, group.cards.length);
+
+  // Same-rank groups already cover joker pairs. Rockets span both ranks.
+  const small = byRank.get(RANK_SMALL_JOKER) ?? [];
+  const big = byRank.get(RANK_BIG_JOKER) ?? [];
+  for (const low of small) {
+    for (const high of big) result.push([low, high]);
+  }
+  if (small.length === 2 && big.length === 2) result.push([...small, ...big]);
 
   // Trio with wings. Wings can come from another rank or from spare cards of a
   // core rank, which is why they are selected from the complete remainder.
@@ -147,27 +159,27 @@ export function enumerateCombos(hand: Card[]): Card[][] {
   }
 
   const seen = new Set<string>();
-  const valid: Card[][] = [];
+  const valid: Candidate[] = [];
   for (const cards of result) {
-    const key = cards.map((card) => card.id).sort().join(",");
+    const ids = cards.map((card) => card.id).sort();
+    // Two candidate pairs can overlap. A play must use each physical card once.
+    if (ids.some((id, i) => i > 0 && id === ids[i - 1])) continue;
+    const key = ids.join(",");
     if (seen.has(key)) continue;
     seen.add(key);
-    if (detectCombo(cards)) valid.push(cards);
+    const combo = detectCombo(cards);
+    if (combo) valid.push({ cards, combo });
   }
   return valid;
 }
 
-interface Candidate {
-  cards: Card[];
-  combo: Combo;
+/** Enumerate distinct legal plays from a hand. */
+export function enumerateCombos(hand: Card[]): Card[][] {
+  return enumerateCandidates(hand).map((candidate) => candidate.cards);
 }
 
 export function findBeats(hand: Card[], previous: Combo | null): Card[][] {
-  const candidates: Candidate[] = [];
-  for (const cards of enumerateCombos(hand)) {
-    const combo = detectCombo(cards);
-    if (combo && canBeat(previous, combo)) candidates.push({ cards, combo });
-  }
+  const candidates = enumerateCandidates(hand).filter(({ combo }) => canBeat(previous, combo));
   candidates.sort((a, b) => {
     const bombOrder = Number(isBomb(a.combo)) - Number(isBomb(b.combo));
     if (bombOrder !== 0) return bombOrder;
