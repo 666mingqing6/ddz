@@ -56,16 +56,23 @@ export async function removeRoom(env: Env, code: string): Promise<void> {
   await env.DB.prepare("DELETE FROM rooms WHERE code = ?").bind(code).run();
 }
 
+const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+let lastCleanupAt = -Infinity;
+
 export async function listRooms(env: Env): Promise<Array<Record<string, unknown>>> {
   const now = Date.now();
   const cutoff = now - 6 * 60 * 60 * 1000;
-  try {
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM rooms WHERE updated_at < ?").bind(cutoff),
-      env.DB.prepare("DELETE FROM rooms WHERE players = 0 AND updated_at < ?").bind(now - 5 * 60 * 1000)
-    ]);
-  } catch {
-    // Cleanup is best-effort and must not make the lobby unavailable.
+  if (now - lastCleanupAt >= CLEANUP_INTERVAL_MS) {
+    // Reserve the interval before yielding so concurrent lobby reads share it.
+    lastCleanupAt = now;
+    try {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM rooms WHERE updated_at < ?").bind(cutoff),
+        env.DB.prepare("DELETE FROM rooms WHERE players = 0 AND updated_at < ?").bind(now - 5 * 60 * 1000)
+      ]);
+    } catch {
+      // Cleanup is best-effort and must not make the lobby unavailable.
+    }
   }
   const { results } = await env.DB.prepare(
     "SELECT code, host_name, players, capacity, status, base_score, updated_at FROM rooms WHERE updated_at > ? ORDER BY updated_at DESC LIMIT 40"

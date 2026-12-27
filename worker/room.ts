@@ -1,4 +1,4 @@
-import { autoAction } from "../shared/ai";
+import { autoAction, chooseBid } from "../shared/ai";
 import { createDeck, randomInt, shuffle, sortCards, takeCards } from "../shared/cards";
 import { canBeat, detectCombo, isBomb } from "../shared/rules";
 import { suggestPlay } from "../shared/hints";
@@ -18,7 +18,8 @@ import {
   type ServerMessage,
   VARIANTS
 } from "../shared/types";
-import type { Env } from "./db";
+import { removeRoom, type Env } from "./db";
+import { computeSettlement } from "./settle";
 
 const BOT_NAMES = ["小美", "阿福", "老K", "豆豆", "阿呆", "花姐", "大龙", "小七"];
 const EMPTY_GRACE_MS = 5_000;
@@ -35,6 +36,7 @@ interface RoomSeat {
   bid: number | null;
   score: number;
   auto: boolean;
+  autoByDisconnect: boolean;
   passed: boolean;
   online: boolean;
   plays: number;
@@ -52,6 +54,7 @@ interface RoomState {
   bottom: Card[];
   bottomRevealed: boolean;
   multiplier: number;
+  bombCount: number;
   lastPlay: LastPlay | null;
   passCount: number;
   history: HistoryItem[];
@@ -59,6 +62,7 @@ interface RoomState {
   log: string[];
   result: ResultView | null;
   deadline: number;
+  turnKey: string;
   bidCount: number;
   highestBid: number;
   highestBidSeat: number | null;
@@ -87,6 +91,7 @@ function newSeat(): RoomSeat {
     bid: null,
     score: 0,
     auto: false,
+    autoByDisconnect: false,
     passed: false,
     online: false,
     plays: 0,
@@ -116,9 +121,7 @@ export class GameRoom {
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
     this.env = env;
-    void this.state.blockConcurrencyWhile(async () => {
-      this.room = await this.state.storage.get<RoomState>("room") ?? null;
-    });
+    void this.state.blockConcurrencyWhile(() => this.load());
   }
 
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -163,7 +166,8 @@ export class GameRoom {
             players: VARIANTS[players] ? players as 2 | 3 | 4 : 3,
             baseScore: [5, 10, 20, 50].includes(baseScore) ? baseScore : 10,
             turnSeconds: [15, 25, 40].includes(turnSeconds) ? turnSeconds : 25,
-            botFill: url.searchParams.get("bot") !== "0"
+            botFill: url.searchParams.get("bot") !== "0",
+            allowSpectator: url.searchParams.get("spectate") !== "0"
           });
           if (userId) {
             this.room.seats[0] = { ...newSeat(), userId, name, avatar, online: false, ready: false };
@@ -171,11 +175,30 @@ export class GameRoom {
           }
           this.pushLog("房间已创建，等待玩家加入");
           this.markPresence();
+          await this.schedule();
           await this.persist();
           await this.syncLobby();
-          await this.schedule();
         }
         return Response.json({ ok: true, code: this.room.code });
+      });
+    }
+    if (url.pathname === "/destroy" && request.method === "POST") {
+      return this.enqueue(async () => {
+        await this.load();
+        const userId = request.headers.get("x-user-id");
+        if (!this.room) {
+          // A D1-only room would otherwise be rebuilt on its next connection.
+          const code = request.headers.get("x-room-code");
+          if (code && userId) {
+            await this.env.DB.prepare("DELETE FROM rooms WHERE code = ? AND host_id = ?").bind(code, userId).run();
+          }
+          return Response.json({ ok: true });
+        }
+        if (!userId || this.room.seats[this.room.hostSeat]?.userId !== userId) {
+          return Response.json({ ok: false, error: "只有房主可以解散房间" }, { status: 403 });
+        }
+        await this.destroyRoom();
+        return Response.json({ ok: true });
       });
     }
     if (url.pathname === "/info") {
@@ -199,7 +222,12 @@ export class GameRoom {
   }
 
   private async load(): Promise<void> {
-    if (!this.room) this.room = await this.state.storage.get<RoomState>("room") ?? null;
+    if (this.room) return;
+    this.room = await this.state.storage.get<RoomState>("room") ?? null;
+    if (!this.room) return;
+    this.room.turnKey ??= "";
+    this.room.bombCount ??= this.room.history.filter(({ combo }) => isBomb(combo)).length;
+    for (const seat of this.room.seats) seat.autoByDisconnect ??= false;
   }
 
   private async handleSocket(request: Request, url: URL): Promise<Response> {
@@ -210,15 +238,24 @@ export class GameRoom {
     if (!userId) return new Response("unauthorized", { status: 401 });
     if (!this.room) {
       const code = request.headers.get("x-room-code") ?? url.searchParams.get("room") ?? "";
-      const exists = await this.env.DB.prepare("SELECT code FROM rooms WHERE code = ?").bind(code).first();
-      if (!exists) return new Response("room not found", { status: 404 });
-      const players = Number(url.searchParams.get("players") ?? 3);
-      const baseScore = Number(url.searchParams.get("base") ?? 10);
-      this.room = this.createRoom(url.searchParams.get("room") ?? "ROOM", {
+      const row = await this.env.DB.prepare(
+        "SELECT code, host_id, host_name, capacity, base_score FROM rooms WHERE code = ?"
+      ).bind(code).first<{
+        code: string;
+        host_id: string | null;
+        host_name: string;
+        capacity: GameSettings["players"];
+        base_score: number;
+      }>();
+      if (!row) return new Response("room not found", { status: 404 });
+      this.room = this.createRoom(row.code, {
         ...DEFAULT_SETTINGS,
-        players: VARIANTS[players] ? players as 2 | 3 | 4 : 3,
-        baseScore: [5, 10, 20, 50].includes(baseScore) ? baseScore : 10
+        players: VARIANTS[row.capacity] ? row.capacity : DEFAULT_SETTINGS.players,
+        baseScore: row.base_score
       });
+      if (row.host_id) {
+        this.room.seats[0] = { ...newSeat(), userId: row.host_id, name: row.host_name };
+      }
     }
     let seat = this.room.seats.findIndex((current) => current.userId === userId);
     let spectator = false;
@@ -239,6 +276,10 @@ export class GameRoom {
       current.lastSeen = Date.now();
       current.name = name;
       current.avatar = avatar;
+      if (current.autoByDisconnect) {
+        current.auto = false;
+        current.autoByDisconnect = false;
+      }
     }
     const pair = new WebSocketPair();
     const client = pair[0];
@@ -249,12 +290,11 @@ export class GameRoom {
     const events: ServerEvent[] = [];
     if (!spectator && seat >= 0) events.push({ t: "system", text: `${name} 进入了房间` });
     this.markPresence();
+    await this.schedule();
     await this.persist();
     await this.syncLobby();
     this.broadcast(events);
-    this.sendTo(userId, this.stateMessage(seat, []));
     if (this.room.phase === "waiting") await this.tryAutoStart();
-    await this.schedule();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -271,6 +311,7 @@ export class GameRoom {
       bottom: [],
       bottomRevealed: false,
       multiplier: 1,
+      bombCount: 0,
       lastPlay: null,
       passCount: 0,
       history: [],
@@ -278,6 +319,7 @@ export class GameRoom {
       log: [],
       result: null,
       deadline: 0,
+      turnKey: "",
       bidCount: 0,
       highestBid: 0,
       highestBidSeat: null,
@@ -309,14 +351,10 @@ export class GameRoom {
 
   private async destroyRoom(): Promise<void> {
     const code = this.room?.code;
+    if (code) await removeRoom(this.env, code);
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
     this.room = null;
-    if (code) {
-      try {
-        await this.env.DB.prepare("DELETE FROM rooms WHERE code = ?").bind(code).run();
-      } catch {
-        // Best effort cleanup.
-      }
-    }
     for (const socket of this.state.getWebSockets()) {
       try {
         socket.send(JSON.stringify({ t: "closed", reason: "房间已关闭" }));
@@ -325,8 +363,6 @@ export class GameRoom {
         // A disconnected socket is already gone.
       }
     }
-    try { await this.state.storage.deleteAlarm(); } catch { /* best effort */ }
-    try { await this.state.storage.deleteAll(); } catch { /* best effort */ }
   }
 
   private async maybeDestroyIdle(): Promise<boolean> {
@@ -362,7 +398,8 @@ export class GameRoom {
         `INSERT INTO rooms (code, host_id, host_name, capacity, players, status, base_score, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(code) DO UPDATE SET players=excluded.players, status=excluded.status,
-           capacity=excluded.capacity, base_score=excluded.base_score, host_name=excluded.host_name, updated_at=excluded.updated_at`
+           capacity=excluded.capacity, base_score=excluded.base_score, host_id=excluded.host_id,
+           host_name=excluded.host_name, updated_at=excluded.updated_at`
       ).bind(
         this.room.code,
         this.room.seats[this.room.hostSeat]?.userId ?? null,
@@ -479,39 +516,42 @@ export class GameRoom {
       }
       const seat = attachment.seat;
       const seatData = this.room.seats[seat];
-      if (!seatData) return;
+      if (!seatData || seatData.userId !== attachment.uid) return;
       seatData.online = true;
       seatData.lastSeen = Date.now();
       switch (message.t) {
         case "ready": await this.onReady(seat, !!message.ready); break;
-        case "start": await this.onStart(seat); break;
-        case "bid": await this.onBid(seat, Number(message.score)); break;
-        case "play": await this.onPlay(seat, Array.isArray(message.cards) ? message.cards : []); break;
-        case "pass": await this.onPass(seat); break;
+        case "start": return this.onStart(seat);
+        case "bid": return this.onBid(seat, message.score);
+        case "play": return this.onPlay(seat, Array.isArray(message.cards) ? message.cards : []);
+        case "pass": return this.onPass(seat);
         case "hint": {
           const previous = this.room.lastPlay && this.room.lastPlay.seat !== seat ? this.room.lastPlay : null;
           const cards = suggestPlay(seatData.hand, previous?.combo ?? null);
           this.sendTo(attachment.uid, { t: "hint", cards: cards?.map((card) => card.id) ?? null });
-          break;
+          return;
         }
         case "chat": {
           const text = clean(message.text, 40);
           if (text) this.broadcast([{ t: "chat", seat, name: seatData.name, text }]);
-          break;
+          return;
         }
         case "auto":
           seatData.auto = !!message.on;
+          seatData.autoByDisconnect = false;
+          if (seatData.auto && this.room.turn === seat) {
+            this.maybeAutoAct(800);
+            await this.schedule();
+          }
           this.broadcast([{ t: "auto", seat, on: seatData.auto }]);
-          if (seatData.auto) await this.maybeAutoAct();
           break;
         case "settings": await this.onSettings(seat, message.patch ?? {}); break;
         case "addBot": await this.onAddBot(seat); break;
-        case "kick": await this.onKick(seat, Number(message.seat)); break;
-        case "leave": await this.onLeave(seat); break;
-        default: break;
+        case "kick": await this.onKick(seat, Number(message.seat)); await this.schedule(); break;
+        case "leave": await this.onLeave(seat); await this.schedule(); break;
+        default: return;
       }
       await this.persist();
-      await this.schedule();
     });
   }
 
@@ -522,7 +562,13 @@ export class GameRoom {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
       if (!attachment || attachment.spectator) return;
       const seat = this.room.seats[attachment.seat];
-      if (!seat) return;
+      if (!seat || seat.userId !== attachment.uid) return;
+      // A replacement connection can arrive before the old one finishes closing.
+      if (this.state.getWebSockets().some((other) => {
+        if (other === socket || other.readyState !== WebSocket.OPEN) return false;
+        const peer = other.deserializeAttachment() as SocketAttachment | null;
+        return peer?.uid === attachment.uid && peer.seat === attachment.seat;
+      })) return;
       seat.online = false;
       seat.lastSeen = Date.now();
       if (this.room.phase === "waiting") {
@@ -535,15 +581,17 @@ export class GameRoom {
           const next = this.room.seats.findIndex((current) => !!current.userId);
           this.room.hostSeat = next >= 0 ? next : 0;
         }
-      } else {
+      } else if (this.room.phase === "playing" || this.room.phase === "bidding") {
         seat.auto = true;
+        seat.autoByDisconnect = true;
+        if (this.room.turn === attachment.seat) this.maybeAutoAct();
         this.pushLog(`${seat.name} 掉线，进入托管`);
       }
       this.markPresence();
+      await this.schedule();
       this.broadcast();
       await this.persist();
       await this.syncLobby();
-      await this.schedule();
     });
   }
 
@@ -563,14 +611,26 @@ export class GameRoom {
       }
       if (await this.maybeDestroyIdle()) return;
       if (Date.now() < room.deadline - 100) {
-        await this.schedule();
+        await this.state.storage.setAlarm(room.deadline + 120);
         return;
       }
       const seat = room.seats[room.turn];
       if (!seat) return;
       if (room.phase === "bidding") {
-        this.pushLog(`${seat.name} 超时未叫分`);
-        await this.applyBid(room.turn, 0);
+        let bid = 0;
+        if (seat.isBot) {
+          const want = chooseBid(seat.hand, {
+            mySeat: room.turn,
+            landlordSeat: null,
+            handCounts: room.seats.map((current) => current.hand.length),
+            lastPlaySeat: null,
+            variant: VARIANTS[room.settings.players]
+          });
+          if (want > room.highestBid) bid = want;
+        } else {
+          this.pushLog(`${seat.name} 超时未叫分`);
+        }
+        await this.applyBid(room.turn, bid);
       } else {
         const previous = room.lastPlay && room.lastPlay.seat !== room.turn ? room.lastPlay : null;
         const context = {
@@ -583,23 +643,34 @@ export class GameRoom {
         if (action.type === "play") await this.applyPlay(room.turn, action.cards);
         else await this.applyPass(room.turn);
       }
-      await this.persist();
-      await this.schedule();
-      this.broadcast();
     });
+  }
+
+  // Persist the same deadline that accompanies the action and its turn event.
+  private async publishTurn(events: ServerEvent[], syncLobby = false): Promise<void> {
+    const room = this.room!;
+    if (room.phase === "bidding" || room.phase === "playing") events.push({ t: "turn", seat: room.turn });
+    if (syncLobby) await this.syncLobby();
+    await this.schedule();
+    await this.persist();
+    this.broadcast(events);
   }
 
   private async schedule(): Promise<void> {
     const room = this.room;
     if (!room) return;
     if (room.phase === "bidding" || room.phase === "playing") {
-      const seat = room.seats[room.turn];
-      const quick = !seat || seat.isBot || seat.auto || !seat.online;
-      const delay = quick ? 1100 : room.settings.turnSeconds * 1000;
-      room.deadline = Date.now() + delay;
-      await this.state.storage.setAlarm(Date.now() + delay + 120);
+      const key = `${room.phase}:${room.round}:${room.turn}`;
+      if (room.turnKey !== key || !(room.deadline > 0)) {
+        const seat = room.seats[room.turn];
+        const quick = !seat || seat.isBot || seat.auto || !seat.online;
+        room.turnKey = key;
+        room.deadline = Date.now() + (quick ? 1100 : room.settings.turnSeconds * 1000);
+      }
+      await this.state.storage.setAlarm(room.deadline + 120);
       return;
     }
+    room.turnKey = "";
     room.deadline = 0;
     const humans = this.humanSeats();
     if (humans.length === 0) {
@@ -618,10 +689,11 @@ export class GameRoom {
     await this.state.storage.deleteAlarm();
   }
 
-  private async maybeAutoAct(): Promise<void> {
+  private maybeAutoAct(delay = 300): void {
     if (!this.room || (this.room.phase !== "playing" && this.room.phase !== "bidding")) return;
     const seat = this.room.seats[this.room.turn];
-    if (seat?.auto) await this.state.storage.setAlarm(Date.now() + 300);
+    if (!seat?.auto) return;
+    this.room.deadline = Math.min(this.room.deadline || Infinity, Date.now() + delay);
   }
 
   private async onReady(seat: number, ready: boolean): Promise<void> {
@@ -633,7 +705,7 @@ export class GameRoom {
 
   private async onStart(seat: number): Promise<void> {
     if (!this.room) return;
-    if (seat !== this.room.hostSeat) throw new Error("只有房主可以开始");
+    if (seat !== this.room.hostSeat) return this.fail2(seat, "只有房主可以开始");
     if (this.room.phase !== "waiting" && this.room.phase !== "settled") return;
     await this.startRound(true);
   }
@@ -646,7 +718,7 @@ export class GameRoom {
     if (readyAll && (filled || this.room.settings.botFill)) await this.startRound(false);
   }
 
-  private async startRound(force: boolean): Promise<void> {
+  private async startRound(force: boolean, events: ServerEvent[] = []): Promise<void> {
     const room = this.room!;
     if (room.phase === "playing" || room.phase === "bidding") return;
     if (room.settings.botFill) {
@@ -671,6 +743,8 @@ export class GameRoom {
     }
     if (!room.seats.every((seat) => seat.userId || seat.isBot)) {
       this.pushLog("人数不足，无法开局");
+      this.fail2(room.hostSeat, "人数不足，无法开始");
+      await this.persist();
       this.broadcast();
       return;
     }
@@ -683,7 +757,8 @@ export class GameRoom {
       seat.passed = false;
       seat.plays = 0;
       seat.ready = false;
-      seat.auto = seat.isBot;
+      seat.autoByDisconnect = !seat.isBot && !seat.online;
+      seat.auto = seat.isBot || seat.autoByDisconnect;
     });
     room.bottom = sortCards(deck.slice(variant.players * variant.handSize, variant.players * variant.handSize + variant.bottom));
     room.bottomRevealed = false;
@@ -693,37 +768,26 @@ export class GameRoom {
     room.history = [];
     room.result = null;
     room.multiplier = 1;
+    room.bombCount = 0;
     room.bidCount = 0;
     room.highestBid = 0;
     room.highestBidSeat = null;
     room.round += 1;
     room.phase = "bidding";
     room.turn = randomInt(room.seats.length);
-    room.log = [];
+    room.log = events.length ? room.log.slice(-2) : [];
     this.pushLog(`第 ${room.round} 局开始，${room.seats[room.turn].name} 先叫分`);
-    await this.persist();
-    await this.syncLobby();
-    this.broadcast([{ t: "deal" }]);
-    await this.schedule();
+    await this.publishTurn([...events, { t: "deal" }], true);
   }
 
   private async onBid(seat: number, score: number): Promise<void> {
     if (!this.room || this.room.phase !== "bidding") return;
-    if (this.room.turn !== seat) {
-      this.pushLog("还没轮到你叫分");
-      this.broadcast();
-      return;
-    }
-    if (![0, 1, 2, 3].includes(score)) return;
+    if (this.room.turn !== seat) return this.fail2(seat, "还没轮到你叫分");
+    if (![0, 1, 2, 3].includes(score)) return this.fail2(seat, "叫分只能是 0、1、2 或 3 分");
     if (score > 0 && score <= this.room.highestBid) {
-      this.pushLog(`叫分必须高于 ${this.room.highestBid} 分`);
-      this.broadcast();
-      return;
+      return this.fail2(seat, `叫分必须高于 ${this.room.highestBid} 分`);
     }
     await this.applyBid(seat, score);
-    await this.persist();
-    await this.schedule();
-    this.broadcast();
   }
 
   private async applyBid(seat: number, score: number): Promise<void> {
@@ -741,8 +805,7 @@ export class GameRoom {
       if (room.highestBidSeat === null) {
         this.pushLog("无人叫地主，重新发牌");
         room.phase = "waiting";
-        this.broadcast([...events, { t: "system", text: "无人叫地主，重新发牌" }]);
-        await this.startRound(true);
+        await this.startRound(true, [...events, { t: "system", text: "无人叫地主，重新发牌" }]);
         return;
       }
       const landlord = room.highestBidSeat;
@@ -759,13 +822,11 @@ export class GameRoom {
       room.lastPlay = null;
       room.passCount = 0;
       this.pushLog(`${room.seats[landlord].name} 成为地主（${room.highestBid} 分）`);
-      this.broadcast([...events, { t: "system", text: `${room.seats[landlord].name} 成为地主` }]);
-      await this.schedule();
+      await this.publishTurn([...events, { t: "system", text: `${room.seats[landlord].name} 成为地主` }]);
       return;
     }
     room.turn = (seat + 1) % room.seats.length;
-    this.broadcast(events);
-    await this.schedule();
+    await this.publishTurn(events);
   }
 
   private async onPlay(seat: number, ids: string[]): Promise<void> {
@@ -780,33 +841,15 @@ export class GameRoom {
     const previous = room.lastPlay && room.lastPlay.seat !== seat ? room.lastPlay : null;
     if (previous && !canBeat(previous.combo, detected)) { this.fail2(seat, "管不上上家的牌"); return; }
     await this.applyPlay(seat, taken.picked);
-    await this.persist();
-    await this.schedule();
-    this.broadcast();
-  }
-
-  private async skipTurn(seat: number): Promise<void> {
-    const room = this.room!;
-    room.seats[seat].passed = true;
-    room.passCount += 1;
-    const active = room.seats.filter((current) => current.hand.length > 0).length;
-    if (room.passCount >= Math.max(1, active - 1)) {
-      const lead = room.lastPlay?.seat ?? (seat + 1) % room.seats.length;
-      room.lastPlay = null;
-      room.passCount = 0;
-      room.seats.forEach((player) => { player.passed = false; });
-      room.turn = lead;
-    } else room.turn = (seat + 1) % room.seats.length;
-    this.broadcast();
   }
 
   private async applyPlay(seat: number, cards: Card[]): Promise<void> {
     const room = this.room!;
     const current = room.seats[seat];
     const taken = takeCards(current.hand, cards.map((card) => card.id));
-    if (!taken) { this.pushLog(`${current.name} 出牌异常，自动跳过`); await this.skipTurn(seat); return; }
+    if (!taken) { this.pushLog(`${current.name} 出牌异常，自动跳过`); return this.applyPass(seat); }
     const detected = detectCombo(taken.picked);
-    if (!detected) { this.pushLog(`${current.name} 牌型异常，自动跳过`); await this.skipTurn(seat); return; }
+    if (!detected) { this.pushLog(`${current.name} 牌型异常，自动跳过`); return this.applyPass(seat); }
     current.hand = taken.rest;
     current.plays += 1;
     current.passed = false;
@@ -817,18 +860,15 @@ export class GameRoom {
     if (room.history.length > 200) room.history.splice(0, room.history.length - 200);
     const bomb = isBomb(detected);
     if (bomb) {
+      room.bombCount += 1;
       room.multiplier *= 2;
       this.pushLog(`${current.name} 放了个${detected.type === "rocket" ? "王炸" : detected.type === "kingbomb" ? "天王炸" : "炸弹"}！倍数 ×2`);
     }
     this.pushLog(`${current.name} 出牌`);
-    if (current.hand.length === 0) {
-      this.broadcast([{ t: "play", seat, cards: taken.picked, combo: detected, bomb }]);
-      await this.settle(seat);
-      return;
-    }
+    const play: ServerEvent = { t: "play", seat, cards: taken.picked, combo: detected, bomb };
+    if (current.hand.length === 0) return this.settle(seat, play);
     room.turn = (seat + 1) % room.seats.length;
-    this.broadcast([{ t: "play", seat, cards: taken.picked, combo: detected, bomb }, { t: "turn", seat: room.turn }]);
-    await this.schedule();
+    await this.publishTurn([play]);
   }
 
   private async onPass(seat: number): Promise<void> {
@@ -836,9 +876,6 @@ export class GameRoom {
     if (room.phase !== "playing" || room.turn !== seat) return;
     if (!room.lastPlay || room.lastPlay.seat === seat) { this.fail2(seat, "你是本轮首家，必须出牌"); return; }
     await this.applyPass(seat);
-    await this.persist();
-    await this.schedule();
-    this.broadcast();
   }
 
   private async applyPass(seat: number): Promise<void> {
@@ -856,22 +893,19 @@ export class GameRoom {
       room.turn = lead;
       this.pushLog("新一轮，自由出牌");
     } else room.turn = (seat + 1) % room.seats.length;
-    this.broadcast([...events, { t: "turn", seat: room.turn }]);
-    await this.schedule();
+    await this.publishTurn(events);
   }
 
-  private async settle(winnerSeat: number): Promise<void> {
+  private async settle(winnerSeat: number, play: ServerEvent): Promise<void> {
     const room = this.room!;
     const landlordSeat = room.landlordSeat!;
     const landlordWon = winnerSeat === landlordSeat;
-    const farmers = room.seats.filter((_, index) => index !== landlordSeat);
-    const spring = landlordWon ? farmers.every((farmer) => farmer.plays === 0) : room.seats[landlordSeat].plays <= 1;
-    if (spring) room.multiplier *= 2;
     const baseScore = room.settings.baseScore;
-    const unit = baseScore * room.multiplier;
-    const deltas = room.seats.map((_seat, index) => index === landlordSeat
-      ? (landlordWon ? 1 : -1) * unit * (room.seats.length - 1)
-      : (landlordWon ? -1 : 1) * unit);
+    const { spring, multiplier, deltas, bombCount } = computeSettlement({
+      winnerSeat, landlordSeat, baseScore, plays: room.seats.map((seat) => seat.plays),
+      multiplier: room.multiplier, bombCount: room.bombCount
+    });
+    room.multiplier = multiplier;
     room.seats.forEach((seat, index) => { seat.score += deltas[index]; });
     const handCards: Record<string, Card[]> = {};
     room.seats.forEach((seat, index) => { handCards[index] = sortCards(seat.hand); });
@@ -884,16 +918,13 @@ export class GameRoom {
       spring,
       deltas,
       scores: room.seats.map((seat) => seat.score),
-      // A round uses at most 108 cards. This also handles stored rooms without a counter.
-      bombCount: room.history.filter(({ combo }) => isBomb(combo)).length,
+      bombCount,
       handCards
     };
     room.result = result;
     room.phase = "settled";
     room.deadline = 0;
     this.pushLog(landlordWon ? "地主获胜" : "农民获胜");
-    this.broadcast([{ t: "settle", result }]);
-    await this.state.storage.deleteAlarm();
     try {
       const payload = { room: room.code, seats: room.seats.map((seat, index) => ({ seat: index, userId: seat.userId, name: seat.name, role: seat.role, delta: deltas[index] })) };
       await this.env.DB.prepare(
@@ -908,9 +939,12 @@ export class GameRoom {
     } catch {
       // Persistence of results is best effort, as in the legacy worker.
     }
-    room.seats.forEach((seat) => { seat.ready = seat.isBot; seat.auto = false; });
-    await this.persist();
-    await this.syncLobby();
+    room.seats.forEach((seat) => {
+      seat.ready = seat.isBot;
+      seat.auto = false;
+      seat.autoByDisconnect = false;
+    });
+    await this.publishTurn([play, { t: "settle", result }], true);
   }
 
   private async onSettings(seat: number, patch: Partial<GameSettings>): Promise<void> {
@@ -939,7 +973,8 @@ export class GameRoom {
 
   private async onAddBot(seat: number): Promise<void> {
     const room = this.room!;
-    if (seat !== room.hostSeat || room.phase === "playing" || room.phase === "bidding") return;
+    if (seat !== room.hostSeat) return this.fail2(seat, "只有房主可以操作");
+    if (room.phase === "playing" || room.phase === "bidding") return;
     const index = room.seats.findIndex((current) => !current.userId && !current.isBot);
     if (index < 0) return;
     const used = new Set(room.seats.filter((current) => current.isBot).map((current) => current.name));
@@ -954,7 +989,8 @@ export class GameRoom {
 
   private async onKick(seat: number, target: number): Promise<void> {
     const room = this.room!;
-    if (seat !== room.hostSeat || target === seat || room.phase === "playing" || room.phase === "bidding") return;
+    if (seat !== room.hostSeat) return this.fail2(seat, "只有房主可以操作");
+    if (target === seat || room.phase === "playing" || room.phase === "bidding") return;
     const targetSeat = room.seats[target];
     if (!targetSeat) return;
     const userId = targetSeat.userId;
@@ -977,7 +1013,9 @@ export class GameRoom {
     const userId = current.userId;
     if (room.phase === "playing" || room.phase === "bidding") {
       current.auto = true;
+      current.autoByDisconnect = true;
       current.online = false;
+      if (room.turn === seat) this.maybeAutoAct();
       this.pushLog(`${current.name} 离开，由系统托管`);
       this.markPresence();
       this.broadcast();

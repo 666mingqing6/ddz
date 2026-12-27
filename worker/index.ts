@@ -5,7 +5,6 @@ import {
   getUserByName,
   listRooms,
   recentMatches,
-  removeRoom,
   roomExists,
   touchLogin,
   type Env,
@@ -224,7 +223,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     ).bind(code, row.id, row.nickname, players, baseScore, now, now).run();
     const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
     await stub.fetch(
-      new Request(`https://room/init?players=${players}&base=${baseScore}&turn=${turnSeconds}&bot=${settings.botFill ? 1 : 0}`, {
+      new Request(`https://room/init?players=${players}&base=${baseScore}&turn=${turnSeconds}&bot=${settings.botFill ? 1 : 0}&spectate=${settings.allowSpectator ? 1 : 0}`, {
         headers: {
           "x-user-id": row.id,
           "x-user-name": encodeURIComponent(row.nickname),
@@ -272,7 +271,17 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   if (roomMatch && req.method === "DELETE") {
     const row = await authUser(req, env);
     if (!row) return err("未登录", 401);
-    await removeRoom(env, roomMatch[1]);
+    const code = roomMatch[1];
+    const room = await env.DB.prepare("SELECT host_id FROM rooms WHERE code = ?").bind(code).first<{ host_id: string | null }>();
+    if (!room) return err("房间不存在或已关闭", 404);
+    if (room.host_id !== row.id) return err("只有房主可以解散房间", 403);
+    const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+    const response = await stub.fetch(new Request("https://room/destroy", {
+      method: "POST",
+      headers: { "x-user-id": row.id, "x-room-code": code }
+    }));
+    if (response.status === 403) return err("只有房主可以解散房间", 403);
+    if (!response.ok) return err("解散房间失败", response.status);
     return json({ ok: true });
   }
   return err("接口不存在", 404);
