@@ -20,7 +20,6 @@ interface ResultModalProps {
 export function ResultModal({ result, players, mySeat, onAgain, onLeave, connected }: ResultModalProps) {
   const tone = resultTone(result, mySeat);
   const title = result.winnerRole === "landlord" ? "地主获胜" : "农民获胜";
-  const ready = players[mySeat]?.ready;
   return <div className="modal-backdrop">
     <section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
       <h2 id="result-title" className="result-modal__title">
@@ -47,9 +46,7 @@ export function ResultModal({ result, players, mySeat, onAgain, onLeave, connect
       </table>
       <div className="result-modal__actions">
         <button className="btn btn--ghost" onClick={onLeave}>{mySeat < 0 ? "退出观战" : "离开"}</button>
-        {mySeat >= 0 && <button className="btn btn--primary" disabled={!connected || ready} onClick={onAgain}>
-          {ready ? "已准备，等待牌友" : "再来一局"}
-        </button>}
+        {mySeat >= 0 && <button className="btn btn--primary" disabled={!connected} onClick={onAgain}>再来一局</button>}
       </div>
     </section>
   </div>;

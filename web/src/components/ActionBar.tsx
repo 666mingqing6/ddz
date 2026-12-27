@@ -29,6 +29,7 @@ export function nextHint(cycle: HintCycle, hand: Card[], previous: Combo | null)
       ? [first, ...choices.filter(ids => ids.length !== first.length || !ids.every(id => first.includes(id)))]
       : choices;
   }
+  if (!cycle.choices.length) return undefined;
   return cycle.choices[cycle.index++ % cycle.choices.length];
 }
 
@@ -88,7 +89,13 @@ export function usePlayControls(session: GameSession, state: GameView, notify: (
 
   useEffect(() => {
     const cycle = hints.current;
-    if (cycle?.timer === undefined || !hintCards || !active) return;
+    if (cycle?.timer === undefined) return;
+    if (!active) {
+      stopWaiting();
+      hints.current = undefined;
+      return;
+    }
+    if (!hintCards) return;
     if (!inspectSelection(hand, hintCards, previous).canPlay) return;
     stopWaiting();
     cycle.first = hintCards;

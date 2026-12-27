@@ -80,10 +80,12 @@ function useTableMedia({ eventSeq, events, seat }: GameSession, state: GameView)
     const onVisibility = () => { if (document.hidden) cancelSpeech(); };
     // Retry on later gestures if the browser blocked an earlier resume.
     window.addEventListener("pointerdown", unlockAudio, true);
+    window.addEventListener("touchend", unlockAudio, true);
     window.addEventListener("keydown", unlockAudio, true);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pointerdown", unlockAudio, true);
+      window.removeEventListener("touchend", unlockAudio, true);
       window.removeEventListener("keydown", unlockAudio, true);
       document.removeEventListener("visibilitychange", onVisibility);
       unbind();
@@ -179,6 +181,9 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
 
   const visiblePlayers = state.players.filter(player => player.seat !== seat);
   const positions = visiblePlayers.length === 2 ? ["left", "right"] as const : ["top", "left", "right", "bottom"] as const;
+  const lastIndex = visiblePlayers.findIndex(player => player.seat === state.lastPlay?.seat);
+  const lastPosition = positions[lastIndex] ?? "me";
+  const lastName = visiblePlayers[lastIndex]?.name ?? "我";
   const turnName = state.players[state.turn]?.name ?? "牌友";
   const status = state.phase === "waiting" ? "等待牌友准备" : state.phase === "settled" ? "本局已结束"
     : state.phase === "bidding" ? `轮到 ${isMyTurn ? "你" : turnName} 叫分`
@@ -196,7 +201,7 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
       round={state.round} connected={connected} bgmOn={prefs.bgm} counterOpen={drawer === "counter"}
       onBack={onLeave} onToggleBgm={() => toggle("bgm")} onCopyRoom={copyRoom}
       onToggleCounter={() => setDrawer(drawer === "counter" ? null : "counter")} />
-    <section className="table-main" aria-label="牌桌">
+    <section className="table-main" aria-label="牌桌" data-play-position={state.lastPlay ? lastPosition : undefined}>
       <div className="table-main__mark" aria-hidden="true">斗</div>
       {visiblePlayers.map((player, index) => {
         const isTurn = inRound && state.turn === player.seat;
@@ -206,7 +211,7 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
       })}
       <BottomCards cards={state.bottom} total={state.bottom.length} revealed={state.bottomRevealed} />
       <PlayArea lastPlay={state.lastPlay} mySeat={seat} seatCount={state.players.length}
-        comboText={state.lastPlay ? comboLabel(state.lastPlay.combo) : ""} />
+        comboText={state.lastPlay ? `${comboLabel(state.lastPlay.combo)} · ${lastName}` : ""} />
       <div className="table-status">{status}</div>
       {!drawer && <button className="btn btn--ghost btn--icon table-chat-toggle" aria-label="打开聊天"
         onClick={() => setDrawer("chat")}><Icon name="chat" /></button>}

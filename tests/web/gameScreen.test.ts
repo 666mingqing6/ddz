@@ -45,9 +45,9 @@ describe("play controls", () => {
     const target = detectCombo(hand.slice(0, 2));
     const first = ["H5-0", "S5-0"];
     const cycle = { first, index: 1 };
-    expect(nextHint(cycle, pairs, target).slice().sort()).toEqual(["H4-0", "S4-0"]);
+    expect(nextHint(cycle, pairs, target)?.slice().sort()).toEqual(["H4-0", "S4-0"]);
     expect(nextHint(cycle, pairs, target)).toEqual(first);
-    expect(nextHint(cycle, pairs, target).slice().sort()).toEqual(["H4-0", "S4-0"]);
+    expect(nextHint(cycle, pairs, target)?.slice().sort()).toEqual(["H4-0", "S4-0"]);
   });
 
   it("cycles locally without a response and reports an unbeatable table", () => {
@@ -116,6 +116,8 @@ describe("table snapshot rendering", () => {
     const html = render("playing4", -1);
     expect(html).toContain("观战中");
     expect(html).toContain("退出观战");
+    expect(html).toContain('data-play-position="left"');
+    expect(html).toContain("对子 · 长安小鹿");
     for (const position of ["left", "top", "right", "bottom"]) expect(html).toContain(`seat--${position}`);
     expect(html).not.toContain("hand-zone");
     expect(html).not.toContain("action-bar");
@@ -125,6 +127,7 @@ describe("table snapshot rendering", () => {
     const html = render("settled", 0);
     expect(html).toContain('role="dialog"');
     expect(html).toContain("地主获胜");
+    expect(html).toContain("再来一局");
     expect(html).toContain("confetti--win");
     expect(html).toContain("+10240");
     expect(render("playing3", 0)).not.toContain('role="dialog"');

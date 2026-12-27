@@ -1,0 +1,19 @@
+// vitest.config.ts
+import { defineConfig } from "file:///D:/doudizhu/app/node_modules/vitest/dist/config.js";
+import path from "node:path";
+var __vite_injected_original_dirname = "D:\\doudizhu\\app";
+var vitest_config_default = defineConfig({
+  resolve: {
+    alias: {
+      "@shared": path.resolve(__vite_injected_original_dirname, "shared")
+    }
+  },
+  test: {
+    include: ["tests/shared/**/*.test.ts", "tests/worker/**/*.test.ts", "tests/web/**/*.test.ts"],
+    environment: "node"
+  }
+});
+export {
+  vitest_config_default as default
+};
+//# sourceMappingURL=data:application/json;base64,ewogICJ2ZXJzaW9uIjogMywKICAic291cmNlcyI6IFsidml0ZXN0LmNvbmZpZy50cyJdLAogICJzb3VyY2VzQ29udGVudCI6IFsiY29uc3QgX192aXRlX2luamVjdGVkX29yaWdpbmFsX2Rpcm5hbWUgPSBcIkQ6XFxcXGRvdWRpemh1XFxcXGFwcFwiO2NvbnN0IF9fdml0ZV9pbmplY3RlZF9vcmlnaW5hbF9maWxlbmFtZSA9IFwiRDpcXFxcZG91ZGl6aHVcXFxcYXBwXFxcXHZpdGVzdC5jb25maWcudHNcIjtjb25zdCBfX3ZpdGVfaW5qZWN0ZWRfb3JpZ2luYWxfaW1wb3J0X21ldGFfdXJsID0gXCJmaWxlOi8vL0Q6L2RvdWRpemh1L2FwcC92aXRlc3QuY29uZmlnLnRzXCI7aW1wb3J0IHsgZGVmaW5lQ29uZmlnIH0gZnJvbSBcInZpdGVzdC9jb25maWdcIjtcbmltcG9ydCBwYXRoIGZyb20gXCJub2RlOnBhdGhcIjtcblxuZXhwb3J0IGRlZmF1bHQgZGVmaW5lQ29uZmlnKHtcbiAgcmVzb2x2ZToge1xuICAgIGFsaWFzOiB7XG4gICAgICBcIkBzaGFyZWRcIjogcGF0aC5yZXNvbHZlKF9fZGlybmFtZSwgXCJzaGFyZWRcIilcbiAgICB9XG4gIH0sXG4gIHRlc3Q6IHtcbiAgICBpbmNsdWRlOiBbXCJ0ZXN0cy9zaGFyZWQvKiovKi50ZXN0LnRzXCIsIFwidGVzdHMvd29ya2VyLyoqLyoudGVzdC50c1wiLCBcInRlc3RzL3dlYi8qKi8qLnRlc3QudHNcIl0sXG4gICAgZW52aXJvbm1lbnQ6IFwibm9kZVwiXG4gIH1cbn0pO1xuIl0sCiAgIm1hcHBpbmdzIjogIjtBQUF5TyxTQUFTLG9CQUFvQjtBQUN0USxPQUFPLFVBQVU7QUFEakIsSUFBTSxtQ0FBbUM7QUFHekMsSUFBTyx3QkFBUSxhQUFhO0FBQUEsRUFDMUIsU0FBUztBQUFBLElBQ1AsT0FBTztBQUFBLE1BQ0wsV0FBVyxLQUFLLFFBQVEsa0NBQVcsUUFBUTtBQUFBLElBQzdDO0FBQUEsRUFDRjtBQUFBLEVBQ0EsTUFBTTtBQUFBLElBQ0osU0FBUyxDQUFDLDZCQUE2Qiw2QkFBNkIsd0JBQXdCO0FBQUEsSUFDNUYsYUFBYTtBQUFBLEVBQ2Y7QUFDRixDQUFDOyIsCiAgIm5hbWVzIjogW10KfQo=
