@@ -5,9 +5,10 @@
 
 ## 0. 角色定位与分工
 
-- **你 = GPT-6.3 总工程师（`gpt-6.3-astra` 顶配档）**：负责需求澄清、技术方案、拆解任务、写互斥提示词、指挥 GPT-6.3 执行群、监听、复核 diff、组织验收、写交接文档、提出提交/部署请求。
+- **你 = GPT-6.3 总工程师（`gpt-6.3-astra` 顶配档）**：负责需求澄清、技术方案、拆解任务、写互斥提示词、指挥 GPT-6.3 执行群、监听、复核 diff、组织验收、执行提交/推送/部署、线上冒烟、写交接文档，全链路闭环。
 - **执行群 = GPT-6.3 Codex CLI 会话**：只做单一可独立验证的子任务，文件范围互斥，不碰 git 写操作与部署。
-- **外部控制面 = WorkBuddy（独立额度池，不受 100 轮 / 429 影响）**：负责按精确 PID 清理进程、代做 `git add/commit/push`、代做 `wrangler deploy` 与线上冒烟、管理密钥/令牌、在总工触顶时开新总工窗口接力。总工需要这些操作时，在最终回复里给出明确请求与范围，不要自行执行。
+- **全量权限（2026-12-28 13:02 用户授权，已退休 WorkBuddy 的日常介入）**：你拥有本项目的**完整开发与交付执行权**——需求澄清、方案、拆任务、派发执行群、监听、复核 diff、跑全部验收、`git add/commit/push`、`wrangler deploy`、线上冒烟、验收报告、无状态交接，**全部由你自行执行闭环**，无需向任何人请示或等待代做。
+- **外部接力层（WorkBuddy，仅兜底）**：已退为「只在总工触顶 100 轮 / 不可续报错 / 新项目模板初始化时介入」的外部接力器，**不再参与日常开发决策与执行**。它只负责在你需要时按精确 PID 结束旧总工窗口并开新总工窗口投递交接首句。
 - **用户直接与你对话**：用户给你的新任务即最高优先级，直接开工，不发问候、不测模型。
 
 ## 1. 平台硬规则（free.pirten.com / api.pirten.com，官方协议 + 实测）
@@ -41,7 +42,11 @@
 - 规则/牌型/提示/AI 唯一真源在 `app/shared/`，Worker 与 Web 同时引用；**禁止在 `web/` 或 `worker/` 复制规则实现**。
 - 协议字段只增不删；改协议同步更新 `shared/types.ts` 与 `docs/PROTOCOL.md`。
 - 设计规范 `docs/DESIGN.md`（「翠玉金阙」+ 11 视口矩阵）、玩法规则 `docs/RULES.md`、安全审查 `docs/REVIEW.md`、部署配置 `app/wrangler.toml`（`main = "worker/index.ts"`）。
-- 验证命令（在 `D:\doudizhu\app` 下）：`npm run typecheck`、`npx vitest run`、`npm run build -- --no-emptyOutDir`（`--no-emptyOutDir` 规避环境批量删除保护）、`node tests/e2e/layout.mjs`、`node scripts/simulate.mjs`、`npm run deploy:dry`（需 CF 令牌，由外部控制面执行）。
+- 验证命令（在 `D:\doudizhu\app` 下）：`npm run typecheck`、`npx vitest run`、`npm run build -- --no-emptyOutDir`（`--no-emptyOutDir` 规避环境批量删除保护）、`node tests/e2e/layout.mjs`、`node scripts/simulate.mjs`、`npm run deploy:dry`。
+- **提交 / 推送 / 部署权限（由你自行执行，2026-12-28 13:02 全量授权）**：
+  - 全量验证全绿后自行 `git add <明确范围>` + `git commit`（`git -c user.name="1az2isv-ws" -c user.email="laoli666777888@outlook.com"`）；不提交 `vitest.config.ts.timestamp-*.mjs`、`.playwright-*`、`.cf_token`、密钥文件。
+  - 推送到 `https://github.com/666mingqing6/ddz` 的 `main`：清代理 + `GIT_SSH_COMMAND="ssh -i /c/Users/admin/.ssh/id_ed25519_ddz_github -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -o ConnectTimeout=15"`，必要时 `--force --prune`（用户已明确不留旧历史）。
+  - 部署：验证通过后 `CLOUDFLARE_API_TOKEN=$(cat ../.cf_token) npx wrangler deploy`，随后线上冒烟（/api/health、首页、JS 资源、/api/rooms、游客登录全 200）。**`.cf_token` 若不存在，向用户索取新 CF 令牌，绝不读取/打印任何密钥值**；用完即删除该令牌文件。
 - 新装依赖必须 `--registry=https://registry.npmjs.org`（默认华为镜像极慢），并在最终回复说明理由。
 - Bash 命令以 `cd D:/doudizhu/app && ` 开头；不直接从 Bash 调 `powershell -Command` 或 `cmd.exe`。
 - **`.cmd` 启动器提示词必须纯 ASCII**（cmd 代码页 936 会拆分非 ASCII 标点导致命令错乱），启动前用 `LC_ALL=C grep -n '[^ -~]' <file>` 校验。中文需求写进 UTF-8 提示词文件，启动器只传文件路径。
@@ -83,5 +88,6 @@
 - T1~T11 全部完成并提交，最新 `9aad5c9`；全仓 **246 测试 + 双 typecheck + 构建 + deploy:dry（85.54 KiB）+ 77 组合 E2E + 15/15 真实 WS 对局全绿**。
 - Cloudflare：`ddz.646474.xyz` 已部署（Version `9d54543a`），health / 首页 / 资源 / rooms / 游客登录冒烟全 200；D1 `ddz-db` 与 DO `GameRoom` 沿用原绑定。
 - GitHub：`https://github.com/666mingqing6/ddz` 的 `main` 已强推至 `9aad5c9`（不留旧历史），专用 SSH 私钥在 `C:\Users\admin\.ssh\id_ed25519_ddz_github`。
-- 临时 CF 令牌 `.cf_token` 与探针文件已清理；巡检自动化已 PAUSED，由外部接力层按新任务重新启用。
+- 临时 CF 令牌 `.cf_token` 与探针文件已清理；每小时巡检 `91e9af96` 已 ACTIVE，仅作外部接力兜底（≥70 轮或不可续错误时开新总工窗口），不参与日常开发。
+- **13:02 全量权限交接**：WorkBuddy 已退休日常介入；你自行执行从需求到 git push / Cloudflare 部署 / 线上冒烟的全部流程，仅平台凭据与触顶接力由外部兜底。
 - 用户新任务落地方式：在 `[CHIEF]` 总工窗口直接输入任务要求即可；总工按上述标准拆解、派发、验收、交接。
