@@ -33,7 +33,7 @@ export function nextHint(cycle: HintCycle, hand: Card[], previous: Combo | null)
   return cycle.choices[cycle.index++ % cycle.choices.length];
 }
 
-export function usePlayControls(session: GameSession, state: GameView, notify: (text: string) => void) {
+export function usePlayControls(session: GameSession, state: GameView, notify: (text: string) => void, shortcutsEnabled = true) {
   const { hand, seat, hintCards, connected, send } = session;
   const active = connected && seat >= 0 && state.phase === "playing" && state.turn === seat;
   const previous = state.lastPlay && state.lastPlay.seat !== seat ? state.lastPlay.combo : null;
@@ -124,11 +124,11 @@ export function usePlayControls(session: GameSession, state: GameView, notify: (
   }
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || !shortcutsEnabled) return;
     function keyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target?.isContentEditable || target?.closest("input, textarea, select, [role=textbox]")) return;
+      if (target?.isContentEditable || target?.closest("input, textarea, select, [role=textbox], dialog, [role=dialog]")) return;
       switch (event.key.toLowerCase()) {
         case " ":
         case "enter":
@@ -140,6 +140,8 @@ export function usePlayControls(session: GameSession, state: GameView, notify: (
           pass();
           break;
         case "h":
+          // After H, Enter should play the hint, even if focus was on Pass.
+          target?.closest<HTMLElement>(".hand [role=button], .action-bar button")?.blur();
           hint();
           break;
         case "escape":

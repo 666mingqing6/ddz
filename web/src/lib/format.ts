@@ -1,13 +1,12 @@
 import type { Card, Combo, Suit } from "@shared/types";
 
 export const SUIT_SYMBOLS: Record<Suit, string> = { S: "♠", H: "♥", C: "♣", D: "♦", J: "" };
-export const RANK_LABELS: Record<number, string> = { 14: "A", 15: "2", 16: "小王", 17: "大王" };
+export const RANK_LABELS: Record<number, string> = { 11: "J", 12: "Q", 13: "K", 14: "A", 15: "2", 16: "小王", 17: "大王" };
 
 export function rankLabel(rank: number): string { return RANK_LABELS[rank] ?? String(rank); }
 export function suitLabel(suit: Suit): string { return SUIT_SYMBOLS[suit]; }
 export function cardLabel(card: Card): string {
-  if (card.rank === 17) return "大王";
-  if (card.rank === 16) return "小王";
+  if (card.rank === 16 || card.rank === 17) return rankLabel(card.rank);
   return `${suitName(card.suit)}${rankLabel(card.rank)}`;
 }
 export function suitName(suit: Suit): string {

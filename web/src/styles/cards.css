@@ -30,8 +30,56 @@
 .playing-card__suit { font-family: var(--font-sans); font-size: .72em; }
 .playing-card__center { position: relative; z-index: 1; display: grid; place-items: center; font-size: clamp(18px, calc(var(--card-w) * .48), 32px); font-weight: 900; }
 .playing-card__center--face { width: 70%; height: 62%; border: 1px solid currentColor; border-radius: 50%; font-size: clamp(20px, calc(var(--card-w) * .42), 28px); }
-.playing-card__center--joker { display: flex; flex-direction: column; gap: 2px; font-family: var(--font-serif); font-size: clamp(13px, calc(var(--card-w) * .3), 22px); }
-.playing-card__center--joker strong { font-size: 1.35em; }
+/* Reserve the two vertical indices before sizing the crown. */
+.playing-card--joker {
+  container: joker / size;
+  --joker-inset: clamp(1px, calc(var(--card-h) * .03), 3px);
+  --joker-rank: clamp(9px, calc(var(--card-h) * .15), 16px);
+  --joker-clearance: calc(var(--joker-inset) + 2 * var(--joker-rank) + 1px);
+}
+.hand__row .playing-card--joker {
+  /* The next card can leave only a 14px strip exposed. */
+  --joker-slot: calc(var(--card-w) + var(--hand-overlap) - var(--joker-inset) - 2px);
+  --joker-rank: clamp(10px, var(--card-h) * .15, min(16px, var(--joker-slot)));
+}
+.playing-card--joker .playing-card__corner {
+  font: 900 var(--joker-rank)/1 var(--font-sans);
+}
+.playing-card--joker .playing-card__corner:not(.playing-card__corner--bottom) {
+  top: var(--joker-inset);
+  left: var(--joker-inset);
+}
+.playing-card--joker .playing-card__corner--bottom {
+  right: var(--joker-inset);
+  bottom: var(--joker-inset);
+}
+.playing-card--joker .playing-card__corner b {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  white-space: nowrap;
+}
+.playing-card--joker.playing-card--red .playing-card__corner { color: var(--cinnabar-deep); }
+.playing-card__center--joker {
+  position: absolute;
+  display: block;
+  inset: var(--joker-clearance) 12%;
+  pointer-events: none;
+}
+.playing-card__center--joker svg { display: block; width: 100%; height: 100%; }
+
+/* Keep the entire crown in the exposed strip below the index. The last
+   card in each row still has the full face available for its artwork. */
+.hand__row .playing-card--joker:not(:last-child) .playing-card__center--joker {
+  left: 1px;
+  right: auto;
+  width: calc(var(--card-w) + var(--hand-overlap) - 4px);
+}
+
+/* Short cards have space for one readable index above the crown. */
+@container joker (height < 58px) {
+  .playing-card__corner--bottom { display: none; }
+  .playing-card__center--joker { bottom: var(--joker-inset); }
+}
 .playing-card--red { color: var(--cinnabar); }
 .playing-card--black { color: var(--ink); }
 .playing-card--back { border-color: var(--gold-3); background: linear-gradient(135deg, #0d5d40, #06301f 55%, #0d5d40); color: var(--gold-2); }

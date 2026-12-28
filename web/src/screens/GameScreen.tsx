@@ -148,7 +148,7 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
   const [drawer, setDrawer] = useState<"counter" | "chat" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const { prefs, flash, toggle, preview } = useTableMedia(session, state);
-  const controls = usePlayControls(session, state, setToast);
+  const controls = usePlayControls(session, state, setToast, drawer !== "chat");
   const secondsLeft = useSecondsLeft(state.deadline, session.clockOffset);
   const countdownPct = state.turnSeconds ? Math.min(100, secondsLeft / state.turnSeconds * 100) : 0;
   const maxBid = state.players.reduce((max, player) => Math.max(max, player.bid ?? 0), 0);
@@ -160,6 +160,7 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
     return () => window.clearTimeout(timer);
   }, [toast]);
   useEffect(() => { if (result) setDrawer(null); }, [result]);
+  useEffect(() => { setToast(null); }, [state.round, state.phase, state.turn]);
 
   function lastEventText(index: number) {
     for (let i = events.length - 1; i >= 0; i--) {
@@ -190,6 +191,14 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
     : isMyTurn ? "轮到你出牌" : `等待 ${turnName}`;
 
   return <main className={`table-screen ${result ? "is-settled" : ""} ${isSpectator ? "is-spectator" : ""}`}
+    onKeyDownCapture={event => {
+      // A held Enter can repeatedly activate a focused native button or card.
+      if ((event.key === "Enter" || event.key === " ") && (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing)
+        && event.target instanceof Element && event.target.closest(".hand [role=button], .action-bar button")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }}
     onClickCapture={event => {
       // Pointer selection should leave Enter/Space available to play. Tab focus
       // still uses the native keyboard behavior of each button and card.
@@ -209,7 +218,7 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
           countdownPct={isTurn ? countdownPct : 0} secondsLeft={isTurn ? secondsLeft : 0}
           bubbleText={lastEventText(player.seat)} spectator={isSpectator} />;
       })}
-      <BottomCards cards={state.bottom} total={state.bottom.length} revealed={state.bottomRevealed} />
+      <BottomCards key={state.phase} cards={state.bottom} total={state.bottom.length} revealed={state.bottomRevealed} />
       <PlayArea lastPlay={state.lastPlay} mySeat={seat} seatCount={state.players.length}
         comboText={state.lastPlay ? `${comboLabel(state.lastPlay.combo)} · ${lastName}` : ""} />
       <div className="table-status">{status}</div>
@@ -218,7 +227,7 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
       {!result && drawer === "counter" && <Counter state={state} hand={isSpectator ? [] : session.hand}
         onClose={() => setDrawer(null)} />}
       {!result && drawer === "chat" && <Chat quickPhrases={["打得漂亮", "稳住，我们能赢", "加油", "不好意思"]}
-        bubbles={bubbles} onSend={text => send({ t: "chat", text })} voiceOn={prefs.voice} sfxOn={prefs.sfx}
+        bubbles={bubbles} disabled={!connected} onSend={text => send({ t: "chat", text })} voiceOn={prefs.voice} sfxOn={prefs.sfx}
         onToggleVoice={() => toggle("voice")} onToggleSfx={() => toggle("sfx")} onClose={() => setDrawer(null)} />}
     </section>
     {isSpectator ? <div className="table-bottom table-bottom--spectator">
@@ -247,7 +256,7 @@ function Table({ state, session, user, onLeave }: GameScreenProps & { state: Gam
     {flash && <BombFlash {...flash} />}
     <Toast message={session.error ?? toast} />
     {result && <>
-      <ResultModal result={result} players={state.players} mySeat={seat} connected={connected}
+      <ResultModal result={result} players={state.players} mySeat={seat} connected={connected} ready={myPlayer?.ready}
         onAgain={() => send({ t: "ready", ready: true })} onLeave={onLeave} />
       <Confetti active={resultTone(result, seat) === "win"} />
     </>}

@@ -5,6 +5,7 @@ import { createDeck } from "@shared/cards";
 import { detectCombo } from "@shared/rules";
 import { VARIANTS, type Card, type HistoryItem, type ServerEvent } from "@shared/types";
 import { ActionBar, inspectSelection, nextHint } from "../../web/src/components/ActionBar";
+import { Chat } from "../../web/src/components/Chat";
 import { remainingCards } from "../../web/src/components/Counter";
 import { createMockSession, mockUser } from "../../web/src/dev/mockState";
 import { GameScreen, playEventAudio } from "../../web/src/screens/GameScreen";
@@ -74,6 +75,27 @@ describe("play controls", () => {
   });
 });
 
+describe("chat controls", () => {
+  const render = (disabled: boolean) => renderToStaticMarkup(createElement(Chat, {
+    disabled, quickPhrases: ["加油"], bubbles: [], voiceOn: true, sfxOn: true,
+    onSend: noop, onToggleVoice: noop, onToggleSfx: noop, onClose: noop
+  }));
+
+  it("focuses the new input and keeps quick chat available with an empty draft", () => {
+    const html = render(false);
+    expect(html).toMatch(/<input[^>]*autofocus=""[^>]*aria-label="聊天内容"/i);
+    expect(html).toContain("<button>加油</button>");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>发送/);
+  });
+
+  it("blocks both send paths while disconnected and leaves the draft editable", () => {
+    const html = render(true);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>加油/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>发送/);
+    expect(html).not.toMatch(/<input[^>]*disabled/);
+  });
+});
+
 describe("remaining cards", () => {
   const historyOf = (played: Card[]): HistoryItem[] => played.map(card => ({
     action: "play", seat: 1, cards: [card], combo: single(card)
@@ -127,10 +149,20 @@ describe("table snapshot rendering", () => {
     const html = render("settled", 0);
     expect(html).toContain('role="dialog"');
     expect(html).toContain("地主获胜");
-    expect(html).toContain("再来一局");
     expect(html).toContain("confetti--win");
     expect(html).toContain("+10240");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>已准备，等待牌友/);
     expect(render("playing3", 0)).not.toContain('role="dialog"');
+  });
+
+  it("enables the rematch button only for players who have not readied up", () => {
+    const session = createMockSession("settled");
+    const { state } = session;
+    const players = state!.players.map(player => ({ ...player, ready: false }));
+    const html = renderToStaticMarkup(createElement(GameScreen, {
+      session: { ...session, state: { ...state!, players } }, user: mockUser, onLeave: noop
+    }));
+    expect(html).toContain('class="btn btn--primary">再来一局</button>');
   });
 
   it("has no personal score, victory effects or ready button for spectators", () => {
