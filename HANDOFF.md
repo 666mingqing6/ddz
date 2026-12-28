@@ -1,46 +1,48 @@
 # HANDOFF
 
-> 由总工/监听 AI 维护；每个 GPT 会话的临时交接写 `docs/handoff/<T#>.md`，不要覆盖本文件。
-> 严禁在本文件写入真实密钥、Token 或认证请求头实现代码。
+> 由 GPT 总工维护。每个执行会话的临时交接写 `docs/handoff/<T#>.md`；总工交接写 `docs/handoff/CHIEF.md`。不要覆盖本文件，除非更新总交接基线。
+> 严禁在本文件写入真实密钥、Token 或认证请求头实现代码。总工工程标准见 `CHIEF_AGENT.md`，执行会话规范见 `AGENTS.md`。
 
 ## 1. 当前总目标与验收标准
 
-把 Cloudflare Workers 版斗地主 `ddz`（https://ddz.646474.xyz）全面升级：全屏幕适配（手机/横屏/平板/PC，手牌与所有按钮可见可点）、精致 UI + 动效（「翠玉金阙」新中式牌桌）、CSPRNG 公平洗牌、接近真人的 AI、修复 `AUDIT.md` 中全部 P0/P1 问题；全部测试通过、本地 `wrangler dev` 验证通过、`wrangler deploy --dry-run` 通过后由总工部署上线，D1 现有数据（25 用户/14 战绩）与 DO 命名空间不变。
+项目 T1~T11 已于 2026-12-28 全部交付上线。当前进入「GPT 总工持续维护 / 新需求迭代」阶段：用户直接在 `[CHIEF]` 总工窗口输入任务要求，总工按 `CHIEF_AGENT.md` 拆解、派发 GPT 执行群、复核、验收、无状态交接；外部控制面（WorkBuddy）负责 git 提交/推送、Cloudflare 部署、凭据管理与总工触顶接力。
 
-验收：`npm run typecheck`、`npm test`、`npm run build`、`node scripts/simulate.mjs`（T8）、`npx playwright test`（T10）、`npm run deploy:dry` 全绿；线上冒烟（健康检查/登录/建房/人机对局/观战/结算）通过。
+验收基线（任何新改动后至少复跑相关项）：`npm run typecheck`、`npx vitest run`、`npm run build -- --no-emptyOutDir`、`node tests/e2e/layout.mjs`、`node scripts/simulate.mjs`、`npm run deploy:dry`（CF 令牌由外部控制面提供）。
 
 ## 2. 已完成改动清单
 
-- 总工预置（Stage 0，2026-12-27）：
-  - 线上产物已拉取并备份：`D:\doudizhu\_dl\worker\index.js`、`D:\doudizhu\_live\*`、`D:\doudizhu\_backup\*`（GPT 禁止读取）。
-  - 合规隔离：受限文件 `worker/auth-http.ts`（`authUser`、`CORS_HEADERS`）、`web/src/lib/auth-fetch.ts`（`apiFetch`、`buildWsUrl`、会话存取）；脱敏旧 Worker：`legacy/worker.sanitized.js`（无认证头代码，仅 T1 可读）。
-  - 工程骨架：`package.json`、`tsconfig.json`、`tsconfig.worker.json`、`vitest.config.ts`、`wrangler.toml`、`.gitignore`、`shared/types.ts`（协议类型契约）。
-  - 文档：`docs/PROTOCOL.md`、`docs/DESIGN.md`、`docs/RESTRICTED.md`、`docs/RULES.md`、`AGENTS.md`、`PLAN.md`、`AUDIT.md`。
-  - `wrangler.toml` 当前 `main = "legacy/worker.sanitized.js"`（基线）；T1 完成后改为 `worker/index.ts`。
+- **T1 后端/共享核心**：`shared/{types,cards,rules,hints,ai,ai-bid,ai-count,ai-decompose,ai-endgame}.ts`、`worker/{index,auth,db,room,settle}.ts`、`migrations/0001_init.sql`；`wrangler.toml` 的 `main = "worker/index.ts"`；CSPRNG 公平洗牌、2 副牌规则、单王可单出。
+- **T2 前端地基**：`web/` 全量「翠玉金阙」设计系统 + 16 组件 + `GameScreen` + `mockState` + Vite 配置；77 组合（7 状态 × 11 视口）响应式自检通过。
+- **T3 强 AI**：叫分/拆牌/农民配合/残局/记牌，400 局对随机合法出牌胜率 91%、决策 3ms。
+- **T4 服务端玩法修复**：机器人叫分、计时器不被聊天重置、重连取消托管、观战、bombCount、越权删房、房间重建，附 `scripts/sim-room.mjs`。
+- **T5 数据层/Auth/Lobby**：`web/src/lib/{api,socket,storage}.ts`、`web/src/hooks/useGameSession.ts`、`AuthScreen`/`LobbyScreen`，真实 WS 建房出牌往返通过。
+- **T6 音频动效**：`web/src/lib/{audio,speech}.ts`、`web/src/components/effects/**`、`web/src/styles/effects.css`。
+- **T7 牌局体验**：选牌校验/牌型预览/快捷键/提示循环/记牌器/观战/结算恢复，接入音效与特效。
+- **T8 公平性与模拟**：10 万次洗牌卡方、2/3/4 人对局模拟、15/15 真实 WS 连续对局。
+- **T9 安全审查与文档**：`docs/RULES.md`、`docs/REVIEW.md`、`README.md`、`tests/worker/security.test.ts`（18 项安全测试）。
+- **T10 响应式 E2E**：`tests/e2e/layout.mjs` + `docs/screenshots/`（77/77 组合、0 横向溢出、最小可见牌宽 40.72px、550 按钮全命中、0 console error）。
+- **T11 视觉精修**：`web/src/styles/{tokens,base,cards,components,table,responsive,effects}.css` 收口。
+- **交付**：最新提交 `9aad5c9`；已强推 `https://github.com/666mingqing6/ddz` 的 `main`（不留旧历史）；Cloudflare 已部署 `ddz.646474.xyz`（Version `9d54543a`）。
 
 ## 3. 已运行验证与真实结果
 
-- `wrangler whoami`（CF API 令牌）→ 登录成功，账号 `666mingqing666@gmail.com's Account`（id `9e80bc9e…`）。
-- 线上资源拉取：Worker 脚本（65 KB）、前端 `index.html` + 3 个 assets、D1 schema、DO 命名空间（`ddz_GameRoom`，SQLite）。
-- 基线 dry-run：见 `docs/handoff/` 或总工日志（`npm run deploy:dry` 在依赖安装后执行）。
+- `npm run typecheck` PASS；`npx vitest run` **246 测试全过**；`npm run build -- --no-emptyOutDir` PASS；`npm run deploy:dry` PASS（85.54 KiB，读取 29 个前端 assets）。
+- `node tests/e2e/layout.mjs` 77/77 PASS；T8 `node scripts/simulate.mjs` 与 15/15 真实 WS 对局 PASS。
+- 线上冒烟 `https://ddz.646474.xyz`：/api/health、首页、JS 资源（209KB）、/api/rooms、游客登录全 200。
+- 线上绑定沿用：Worker `ddz`、D1 `ddz-db`（`540a8da1-7888-443a-ad0b-7b3c781d9493`）、DO `ROOMS`/`GameRoom`、`ASSETS`。
 
 ## 4. 未完成事项与下一步第一条指令
 
-**当前批次：Batch 1（2 个并行会话）**
-- **T1（key1 slot1）服务端/共享核心重构 + 规则/洗牌修复**：提示词 `prompts/T1.md`；范围 `worker/{db,room,index,auth}.ts`、`shared/{types,cards,rules,hints}.ts`、`tests/shared/{rules,cards}*`、`tests/worker/**`、`wrangler.toml`（仅 main 切换）。
-- **T2（key1 slot2）前端地基 + 设计系统 + 牌桌核心 UI**：提示词 `prompts/T2.md`；范围 `web/**`（`web/src/lib/auth-fetch.ts` 除外）、`docs/handoff/T2.md`。
+当前无遗留开发任务。用户新需求直接输入 `[CHIEF]` 总工窗口。
 
-**后续批次（见 `PLAN.md` 第五节）**
-1. Batch 2：T3 强 AI、T4 服务端玩法修复、T5 前端数据层+Auth/Lobby/战绩、T6 音频与动效。
-2. Batch 3：T7 牌局体验完善、T8 集成模拟与公平性测试、T9 安全审查+规则/协议文档。
-3. Batch 4：T10 响应式与视觉回归 E2E、T11 视觉精修。
-4. 阶段 5：总工全量验证 → git commit → `wrangler deploy` → 线上验收/回滚预案。
+总工收到新任务后的第一条指令：阅读 `CHIEF_AGENT.md` + `HANDOFF.md` + `docs/handoff/CHIEF.md`（若存在）+ `MONITOR_STATE.md` + `git status --short`，然后按第 5 节工具与安全标准拆解任务、写互斥提示词、用 `node D:/doudizhu/run/chief_spawn.mjs` 派发执行群。
+
+接近 78~80 轮时按 `CHIEF_AGENT.md` 第 6 节写 `docs/handoff/CHIEF.md` 并停下；外部接力层开新总工窗口投递「阅读 CHIEF_AGENT.md、HANDOFF.md、docs/handoff/CHIEF.md、MONITOR_STATE.md 后继续担任总工」。
 
 ## 5. 关键约束与已排雷结论
 
-- 受限文件/目录见 `docs/RESTRICTED.md`；任何会话不得读取/打印/修改；400 拦截的线程不可 resume，只能新开会话。
-- 共享真源：`shared/` 同时被 Worker 与 Web 引用；禁止复制规则。
-- 规则约定（`docs/RULES.md`）：3 人经典不变；4 人 2 副牌：双小王/双大王=对子，王炸=1小+1大，天王炸=2小+2大，炸弹=4 张及以上同点数，天王炸>王炸>炸弹。
-- 部署：`name="ddz"`、D1 `ddz-db`（`540a8da1-7888-443a-ad0b-7b3c781d9493`）、DO `ROOMS`/`GameRoom` + `new_sqlite_classes`、`ASSETS` 绑定 `./dist`、`JWT_SECRET` 沿用线上 secret；禁止会话自行部署。
-- 进程/并发：key1=`D:\codex`（4 并发）、key2=`D:\codex2`（2 并发）；同一线程 resume 前必须先结束其旧进程（按命令行 `[T#]` 标记或线程 ID 精确结束，避免误杀其他并发会话）；`CODEX_START_DIR` 与 `wt -d` 必须一致为 `D:\doudizhu\app`。
-- 已排雷：npm 默认华为镜像极慢 → 用 `--registry=https://registry.npmjs.org`；`wrangler init --from-dash` 只会生成模板，真实源码需走 API 下载。
+- **总工角色**：GPT-6.3-astra 顶配，GPT 指挥 GPT；外部控制面（WorkBuddy）负责提交/推送/部署/凭据/触顶接力，总工不自行执行这些操作。
+- **平台规则**：单会话 15~100 轮、用户 ≥2 轮、累计 ≤100 次调用，fork 无效；sk1 并发 32（建议活跃执行 ≤24 留余量）；「全天不限额」≠不限单会话轮数；白名单客户端，禁裸脚本/中转；禁提交真实密钥；撤回会话扣通过率；429 退避 15~30 分钟不连续重试。
+- **合规红线**：受限文件 `worker/auth-http.ts`、`web/src/lib/auth-fetch.ts`、`D:\doudizhu\_live`、`_dl`、`_backup`、`_kit`、`.cf_token`、`D:\sk.txt`、`D:\codex*\config.toml`、`.gemini_key` 禁止读取/打印/修改；严禁认证请求头实现代码，400 拦截后线程不可续。
+- **工具排雷**：`.cmd` 提示词必须纯 ASCII（用 `LC_ALL=C grep -n '[^ -~]'` 校验）；杀进程按精确 PID，禁 PowerShell `-like '*[T#]*'`（字符类误杀）；判卡死须同时看磁盘文件 mtime + rollout 大小；npm 用官方源 `--registry=https://registry.npmjs.org`；build 用 `--no-emptyOutDir`；`vitest` 临时文件 `vitest.config.ts.timestamp-*.mjs` 与 `.playwright-*` 不提交。
+- **共享真源**：`shared/` 同时被 Worker 与 Web 引用；规则/协议单源；协议字段只增不删；规则约定见 `docs/RULES.md`；Worker/D1/DO/ASSETS 绑定见 `wrangler.toml`。

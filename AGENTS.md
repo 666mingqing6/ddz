@@ -1,6 +1,6 @@
-# AGENTS.md — 斗地主项目 Codex CLI 会话规范（GPT-6.3）
+# AGENTS.md — 斗地主项目 Codex CLI 执行会话规范（GPT-6.3）
 
-本文件对 `D:\doudizhu\app` 项目的所有 Codex CLI 会话生效。开工前先读本文件、项目根目录 `HANDOFF.md`、`prompts/T#.md`（本次任务提示词）与 `docs/RESTRICTED.md`，全程遵守以下规则。
+本文件对 `D:\doudizhu\app` 项目的所有**执行** Codex CLI 会话生效。总工会话另以 `CHIEF_AGENT.md` 为准（总工须先读它 + `HANDOFF.md` + `docs/handoff/CHIEF.md` + `MONITOR_STATE.md`）。执行会话开工前先读本文件、项目根目录 `HANDOFF.md`、`prompts/T#.md`（本次任务提示词）与 `docs/RESTRICTED.md`，全程遵守以下规则。
 
 ## 一、硬规则（6 条 + 项目附加）
 
@@ -18,7 +18,7 @@
    - 接近 78~80 轮或上下文接近 180K~200K tokens 时，按第三节写 `docs/handoff/<T#>.md` 并停下，不硬撑到 100 轮。
 
 4. **协议与客户端**
-   - 使用 Codex CLI（本机已按 kit 配置：`wire_api="responses"`、`supports_websockets=false`、`approvals_reviewer="user"`）。不要修改 `config.toml` 或鉴权方式。
+   - 使用 Codex CLI（本机两套 CODEX_HOME 均主用 sk1、32 并发、顶配 `persistent/detailed/high/fast`、`wire_api="responses"`、`supports_websockets=true`、`approval_policy="never"`、`sandbox_mode="danger-full-access"`）。不要修改 `config.toml` 或鉴权方式。
 
 5. **保护密钥、凭据和私有代码（合规红线）**
    - 提示词、命令行输出、日志、测试、代码注释、交接文件中严禁出现真实 API Key、Token、私钥、个人敏感信息。
@@ -35,7 +35,7 @@
    - 规则/牌型/提示/AI 一律写在 `shared/` 并同时被 Worker 与 Web 引用；禁止在 `web/` 或 `worker/` 复制规则实现。
    - 协议字段只增不删（见 `docs/PROTOCOL.md`）；改协议同步更新 `shared/types.ts` 与 `docs/PROTOCOL.md`。
    - 设计规范见 `docs/DESIGN.md`（CSS 变量、响应式、动效、组件）；玩法规则见 `docs/RULES.md`。
-   - 每次修改后运行 `npm run typecheck`、`npm test`（至少跑相关测试）与 `npm run build`（前端任务）验证。
+   - 每次修改后运行 `npm run typecheck`、`npx vitest run`（至少跑相关测试）与 `npm run build -- --no-emptyOutDir`（前端任务，`--no-emptyOutDir` 规避环境批量删除保护）验证。
    - 依赖已预装；如需安装新包，使用 `npm install <pkg> --registry=https://registry.npmjs.org`（默认华为镜像极慢），并说明理由。
    - Bash 命令以 `cd D:/doudizhu/app && ` 开头；不要用 `powershell -Command` 或 `cmd.exe`（会被拦截）。
 
